@@ -1,0 +1,7 @@
+name = "kidos"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Secrets (set with `wrangler secret put`):
+#   DATABASE_URL  - Neon connection string
+#   DASH_KEY      - password for /dashboard?key=...
