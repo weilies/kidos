@@ -6,11 +6,9 @@
 Family learning system for the owner's two kids (Malaysian primary school, KSSR). Cloudflare Worker + Neon Postgres + Google SSO.
 Parents sign in with Google; kids use PIN profiles. AI-generated questions go live automatically after Claude's self-check and are auto-quarantined if they look wrong (see SPEC §9).
 
-## Current state (v1, to be replaced by Phase 1)
-- `src/index.ts` – routes, Neon queries, submit; `src/engine.ts` – adaptive picker/level/streak (**reuse, make per-kid/subject**);
-  `src/auth.ts` – cookie HMAC + Google ID token verification (**reuse**); `src/pages.ts` – kid quiz HTML + parent report;
-  `src/questions.ts` – 50 hardcoded BM Tahun 4 questions (**import to DB as seed, then delete**).
-- v1 was never used by real users; the DB tables `attempts/answers/skill_state` in Neon project `kidos` are empty and may be dropped/recreated **after asking the owner**.
+## Current state
+**Read `docs/HANDOFF.md` first**: Phase 1 is code-complete and DB-applied; deploy, Google client and secrets are pending owner confirmation. Do not start Phase 2 until Phase 1 passes.
+- `src/index.ts` routes/SQL; `src/engine.ts` pure engine; `src/auth.ts` cookies/PIN/Google; `src/pages.ts` kid (Malay) + parent (English) HTML; `scripts/` seed generator; `test/` unit tests.
 
 ## Environment
 - Neon project: `kidos` (`red-fog-08206612`, db `neondb`, ap-southeast-1). Org is managed via Vercel Marketplace, so create/delete projects from the Vercel dashboard, not the Neon MCP.
