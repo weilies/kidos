@@ -4,7 +4,7 @@
 
 ## Project
 Family learning system for the owner's two kids (Malaysian primary school, KSSR). Cloudflare Worker + Neon Postgres + Google SSO.
-Parents sign in with Google; kids use PIN profiles. AI-generated questions are `draft` until a parent approves.
+Parents sign in with Google; kids use PIN profiles. AI-generated questions go live automatically after Claude's self-check and are auto-quarantined if they look wrong (see SPEC §9).
 
 ## Current state (v1, to be replaced by Phase 1)
 - `src/index.ts` – routes, Neon queries, submit; `src/engine.ts` – adaptive picker/level/streak (**reuse, make per-kid/subject**);

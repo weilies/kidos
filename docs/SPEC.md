@@ -16,7 +16,7 @@ The web app never calls an LLM. See `docs/CLAUDE_JOBS.md`.
 
 ## 2. Decisions (confirmed by parent)
 - **Auth:** parents sign in with Google SSO. **Kids use profiles with a PIN** (no Google account for kids; they are under 13).
-- **Content safety:** AI-generated questions are created as `draft`; **kids only see `approved`** questions. Parent approves in the app.
+- **Content safety:** superseded by §9 (auto-approve with safeguards).
 - **Uploads:** materials are attached to Claude in chat, not uploaded to the web app (Claude's sandbox cannot fetch from the Worker/R2).
   The app stores only metadata and the topics Claude extracted.
 - Existing v1 code (single kid, hardcoded 50 BM questions) has no production data and is replaced; v1 questions are imported as seed data.
@@ -98,3 +98,33 @@ per-kid adaptive practice from DB; parent dashboard + per-kid report (port of v1
 **Phase 2 – Claude content workflow.** `claude_requests`, `materials`, `topics`, `/parent/review` approve/edit/reject, flag button, assessment sets (draft→approved), coverage view.
 *Accept:* a draft question is invisible to kids until approved; approved question appears in next practice.
 **Phase 3 – Insights and more subjects.** `insights` display, per-topic mastery, Tahun 5 bridge (serve Tahun 4 weak skills), Sejarah (language `zh`) as second subject, CSV export, weekly scheduled review (optional).
+
+## 9. Decisions of 2026-11-29 (override earlier sections where they conflict)
+**Scope.** Kid 1 only for Phases 1-2 (schema stays multi-kid; kid 2 is added later). Books are scanned later by the parent (Job A).
+`ALLOWED_PARENT_EMAILS` is set as a Cloudflare secret (the owner's Gmail); do not commit it.
+
+**Difficulty ladder = 4 rungs** (`questions.level` and `mastery.level` are 1-4):
+1 guided (hint / word bank / worked example visible) · 2 easy · 3 standard · 4 book-level.
+For every book exercise Claude writes original easier variants (rung 1-3) of the same skill; never store book text.
+
+**Progression = hybrid.** Topics are ordered groups (`topics.sort`, optional `prereq_topic_id`; add `topic_progress(kid_id, topic_id, status locked|active|mastered, rung)`).
+Each session: ~70% from the active group at the kid's rung, ~30% review from mastered groups (spaced: missed or >7 days old).
+Rung up at ≥80% of the last 10 answers on that rung; down at ≤40%. Group is *mastered* at ≥80% on rung 3-4 (last 10); the next group unlocks.
+
+**Starting point: Tahun 3, not Tahun 4.** The kid is weak, tuition and school have mostly given input (reading) and little output (thinking/producing).
+- Onboarding = diagnostic over Tahun 3 and Tahun 4 topics (BM SJK); place him at the highest Tahun where he scores ≥70%; repair upward. Tahun 5 preview comes last.
+- **Guided learning, input → output.** Each topic has a short `lessons` row (`topic_id, body_md, examples jsonb, worked jsonb`) shown before practice: I do (worked example) → we do (hinted) → you do (alone).
+- **Output question types** beyond MCQ (`questions.type`): `mcq`, `cloze_typed` (type the missing word; compare to `accepted jsonb` after trim/lowercase), `order_words` (tap words into a sentence; compare to `accepted`), `write_sentence` (free text, not auto-graded; stored in `answers.text_answer`; Claude gives feedback in the weekly review → `answers.feedback`, shown to the kid next session).
+  From rung 2 up, ≥30% of each session must be an output type. Rung 1 may be MCQ with hints.
+- Syllabus sources (BM SJK, KSSR Semakan 2017; third-party mirrors of the official KPM/BPK documents, verify against the book): DSKP BM SJK Tahun 3 and Tahun 4; "Dokumen Penjajaran KSSR BM Tahap 1 SJK Edisi 3" (Tahun 1-3). Tahun 3 grammar covers kata nama, kata tugas (kata hubung, kata sendi nama, kata arah), kata ganda (penuh/separa/berentak), kata tanya/perintah/seru/pemeri/penguat/nafi. Tahun 4 adds kata nafi, kata bilangan, ayat aktif, ayat susunan biasa dan songsang.
+
+**Auto-approve with safeguards** (replaces parent approval):
+1. Claude only inserts `status='approved'` after an independent re-solve self-check (Job B); failures stay `draft` and are never served.
+2. **Auto-quarantine:** a question with ≥4 answers and <25% correct becomes `flagged` (excluded from kids, listed in `/parent/review`) — a wrong answer key looks exactly like "he keeps missing it".
+3. 🚩 button on every question sets `flagged`.
+4. Parent dashboard shows a **random sample of 5 live questions with their keys** each week (2-minute glance) and 5 random questions from each new assessment set. Assessment sets go live automatically.
+5. Claude's weekly review reports how many questions it quarantined/retired.
+
+**Weekly review = scheduled Claude task** (uses the owner's Pro usage). Create after Phase 2 (needs the v2 schema). Prompt: run Job C for each active kid, Job B for weak topics, Job D if an assessment is due, then write `insights`.
+
+**Deploy:** with Claude Code + wrangler (see README "Deploy with Claude Code").

@@ -8,7 +8,16 @@ Cloudflare Worker + Neon Postgres. Kid and parent sign in with Google.
 - Each practice mixes: 3 retries of earlier misses + questions sampled toward his weakest skills.
 - New questions: edit `src/questions.ts`, push, Cloudflare redeploys.
 
-## One-time setup (order matters)
+## Deploy with Claude Code (recommended)
+Run these inside Claude Code in this repo. Claude Code does the CLI work; you only approve the login and paste secret values yourself.
+1. `npx wrangler login` (opens the browser; you approve).
+2. `npx wrangler deploy` → note the `https://kidos.<subdomain>.workers.dev` URL.
+3. **You:** Google Cloud → create the OAuth Web client with that URL as an Authorized JavaScript origin (steps in section 2 below) → copy the Client ID.
+4. `npx wrangler secret put DATABASE_URL`, then `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET` (type/paste each value at the prompt; never paste secrets into chat).
+5. `npx wrangler deploy` again. Optional: connect the repo to Cloudflare Git later for auto-deploy on push.
+(v1 used `KID_EMAIL`/`PARENT_EMAIL`; v2 replaces them with `ALLOWED_PARENT_EMAILS`. Section 3's table below is v1.)
+
+## One-time setup, v1 (order matters)
 
 ### 1. Deploy the Worker (no secrets yet)
 1. Cloudflare dashboard → Workers & Pages → Create → **Import a repository** → pick `weilies/kidos`.

@@ -14,7 +14,7 @@ Trigger phrases the parent will use: **"process queue"**, **"weekly review for <
 5. Report: topics found, any not in DSKP, coverage gaps. Mark matching `claude_requests` done with a short `result`.
 Do not copy long passages from the books into the DB; summarise and write original questions (copyright).
 
-## Job B – Generate questions (status = 'draft')
+## Job B – Generate questions (auto-approved after self-check; see SPEC §9)
 For each target topic (default: topics with fewest approved questions, or weak topics from the latest review):
 - 8-12 questions per topic, spread over level 1/2/3 (1 recall, 2 apply, 3 inference/multi-step).
 - MCQ, exactly 4 options, **one unambiguous correct answer**, plausible distractors from common child errors.
@@ -23,7 +23,7 @@ For each target topic (default: topics with fewest approved questions, or weak t
 - Reading comprehension: self-contained `passage` per question (original text, 40-80 words).
 - Avoid duplicates: `SELECT stem FROM questions WHERE topic_id=$1` first.
 - **Self-check pass before inserting:** re-solve each question independently; drop any where the key is debatable or Malay/Chinese is unnatural.
-- Insert with `status='draft', source='claude', family_id=NULL` (shared) or the family id (private to materials). Report the count and ask the parent to open `/parent/review`.
+- Insert with `status='approved', approved_by=NULL, source='claude'` ONLY for questions that passed the self-check; failures go in as `status='draft'` (never shown). `family_id=NULL` (shared) or the family id (private to a family's materials). Report: count inserted, count rejected, 3 sample questions.
 
 ## Job C – Weekly review for a kid
 ```sql
@@ -42,7 +42,7 @@ Then run Job B for the weakest 1-2 topics (target the specific confusions). Be h
 
 ## Job D – Build an assessment set
 Pick 20 `approved` questions for the kid's subject/Tahun, stratified: equal per skill, levels roughly 1:2:1, not seen by the kid in the last 14 days.
-`INSERT INTO assessment_sets (..., status='draft')`; the parent approves in the app. Next assessment ≥3 weeks later; compare per-skill % with the previous set, note that sets differ.
+`INSERT INTO assessment_sets (..., status='draft')`; the parent sees a 5-question sample on the dashboard. Next assessment ≥3 weeks later; compare per-skill % with the previous set, note that sets differ.
 
 ## Job E – Process queue
 For each pending `claude_requests` row run the matching job, then `UPDATE claude_requests SET status='done', done_at=now(), result=$summary`.
