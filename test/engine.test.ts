@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { cleanQuestion } from "../src/content";
 import { MISSIONS } from "../scripts/missions";
-import { buildAssessment, grade, isMastered, isoWeek, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, streakOf, type Q } from "../src/engine";
+import { buildAssessment, grade, isMastered, isoWeek, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, splitSentences, streakOf, type Q } from "../src/engine";
 
 let seed = 42;
 const rng = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
@@ -140,4 +140,14 @@ t("starter missions all pass validation and their first answer grades correct", 
     if (c.q.type === "mcq") assert.equal(grade(c.q, { choice: c.q.answer! }), true);
     else if (c.q.type !== "write_sentence") assert.equal(grade(c.q, { text: c.q.accepted[0] }), true);
   }
+});
+
+t("splitSentences: one line per sentence, not at numbers, decimals or titles", () => {
+  assert.deepEqual(splitSentences("Kirby gembira. Dia menang! Betulkah?\n\nYa."), ["Kirby gembira.", "Dia menang!", "Betulkah?", "Ya."]);
+  assert.deepEqual(splitSentences("1. Baca petikan.\n2. Cari ayat."), ["1. Baca petikan.", "2. Cari ayat."]);
+  assert.deepEqual(splitSentences("En. Ali berlari 3.5 km. Dia penat."), ["En. Ali berlari 3.5 km.", "Dia penat."]);
+  assert.deepEqual(splitSentences("他很高兴。我们走吧！"), ["他很高兴。", "我们走吧！"]);
+  assert.deepEqual(splitSentences("Dia berkata, “Mari!” Kami ikut."), ["Dia berkata, “Mari!”", "Kami ikut."]);
+  assert.deepEqual(splitSentences("tiada noktah"), ["tiada noktah"]);
+  assert.deepEqual(splitSentences(""), []);
 });

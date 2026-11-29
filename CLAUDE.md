@@ -31,7 +31,7 @@ npm test                  # unit tests for engine/auth (pure functions, no netwo
 3. Kids must never receive `answer`/`explanation` for a question before answering (use `/api/check`), and never see `draft/flagged/retired` questions.
 4. Keep dependencies minimal (`@neondatabase/serverless` and `@anthropic-ai/sdk` only). Vanilla TS. Escape all HTML output. Parameterised SQL only (tagged templates).
 5. Schema changes go in `schema.sql` (idempotent) and seed data in `seed.sql` (`ON CONFLICT DO NOTHING`), then apply and verify them with the Neon MCP. List every DROP/DELETE/TRUNCATE and wait for the owner's OK first.
-6. The only API call to an LLM is the kid tutor in `src/tutor.ts` (Claude Haiku 5.5, owner decision 2026-11-29). Content and analysis still happen via `docs/CLAUDE_JOBS.md`. Keep the minors safeguards: off until a parent switches it on, AI disclosure, answered-first token, daily limit, concern flag, every exchange visible to the parent, no names sent.
+6. The only API calls to an LLM are the kid tutor and sentence translation in `src/tutor.ts` (Claude Haiku 5.5, owner decision 2026-11-29). Content and analysis still happen via `docs/CLAUDE_JOBS.md`. Keep the minors safeguards: off until a parent switches it on, AI disclosure, answered-first token, daily limit, concern flag, every exchange visible to the parent, no names sent.
 7. UI text: Malay for BM kids (keep the playful tone: Transformers/Kirby/Terraria references in encouragement), English for parent pages.
 8. Commit small, clear messages. Update `README.md` setup steps when env vars or flows change.
 

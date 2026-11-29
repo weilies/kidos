@@ -15,6 +15,7 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - **Cookies** (HMAC-signed, HttpOnly, Secure, SameSite=Lax): `sid` parent (30 d), `kid` (12 h).
   A kid signing in **signs the parent out** on that device. The kid list is never sent to a signed-out browser.
 - **Read aloud**: practice has 🔊 buttons that use the device's Malay voice (Indonesian as fallback) via the browser; no API. Not offered in assessments.
+- **Line by line** (practice only): a passage or lesson can be split into sentences; each has its own listen button and, when the AI tutor is on, a 中文 translation (Malay for Chinese subjects) with its own voice. Translations are made once per sentence by Haiku and cached (`translations`); the browser sends only an id. The kid picks the speech speed.
 - **Theme**: pages follow the device's light/dark setting; the 🌓 button overrides it and is remembered per device.
 - **First login** creates a family only if the email is in `ALLOWED_PARENT_EMAILS`. Invited co-parents join the inviter's family.
 - **PIN**: 4-6 digits (6 recommended: sign-in is reachable from any device), PBKDF2-SHA256 (100k iterations, per-kid salt).

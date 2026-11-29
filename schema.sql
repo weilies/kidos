@@ -98,3 +98,8 @@ CREATE TABLE IF NOT EXISTS tutor_messages (
   kid_text text NOT NULL, reply text NULL, flagged bool NOT NULL DEFAULT false, flag_note text NULL,
   input_tokens int NULL, output_tokens int NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS tutor_messages_kid_idx ON tutor_messages(kid_id, created_at DESC);
+-- 2026-11-29: cached line-by-line translations (additive)
+CREATE TABLE IF NOT EXISTS translations (
+  family_id uuid NOT NULL REFERENCES families(id), target text NOT NULL CHECK (target IN ('zh','ms')),
+  hash text NOT NULL, source text NOT NULL, translated text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (family_id, target, hash));

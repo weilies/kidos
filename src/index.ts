@@ -1,6 +1,6 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import {
-  buildAssessment, grade, isMastered, isoWeek, keyText, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, streakOf,
+  buildAssessment, grade, isMastered, isoWeek, keyText, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, splitSentences, streakOf,
   type LastSeen, type Progress, type Q, type QType,
 } from "./engine";
 import {
@@ -10,7 +10,7 @@ import {
 import { kidAppHtml, parentDashboardHtml, parentLoginHtml, kidReportHtml, notFoundHtml } from "./pages";
 import { libraryHtml } from "./library";
 import { handleMcp } from "./mcp";
-import { callTutor, DAILY_LIMIT, MAX_ASK, type Exercise, type Turn } from "./tutor";
+import { callTutor, translateLines, DAILY_LIMIT, MAX_ASK, type Exercise, type Turn } from "./tutor";
 import { privacyHtml } from "./pages";
 
 export interface Env {
@@ -102,6 +102,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       return kidSession(sql, env, kid, subjectOf(url), url.searchParams.get("kind") === "assessment", Number(url.searchParams.get("topic")) || 0);
     if (m === "POST" && p === "/api/check") return check(req, env, sql, kid);
     if (m === "POST" && p === "/api/tutor/ask") return tutorAsk(req, env, sql, kid);
+    if (m === "POST" && p === "/api/translate") return translate(req, env, sql, kid);
     if (m === "POST" && p === "/api/tutor/report") return tutorReport(req, sql, kid);
     if (m === "POST" && p === "/api/kid/submit") return submit(req, sql, kid);
     if (m === "POST" && p === "/api/kid/flag") return flag(req, sql, kid);
@@ -452,17 +453,68 @@ async function kidSession(sql: Sql, env: Env, kid: Row, subject: string, assessm
     return json({ kind: "assessment", setId: set.id, questions: qs.map((q) => publicQ(q)) });
   }
   const lessonFor = async (id: number) =>
-    (((await sql`SELECT body_md, examples, worked FROM lessons WHERE topic_id = ${id}`) as Row[])[0] || null) as Row | null;
+    (((await sql`SELECT topic_id, body_md, examples, worked FROM lessons WHERE topic_id = ${id}`) as Row[])[0] || null) as Row | null;
   if (topic) {
     const own = bank.filter((q) => q.topic_id === topic); // bank is already limited to what this kid may see
     if (!own.length) return json({ error: "empty" }, 404);
-    return json({ kind: "practice", tutor: await tutorOn(sql, env, kid), lesson: await lessonFor(topic), questions: pickMission(own, last).map((q) => publicQ(q)) });
+    return practiceJson(await tutorOn(sql, env, kid), await lessonFor(topic), pickMission(own, last));
   }
   const { plan } = await planFor(sql, kid, bank);
   const ladder = new Set(plan.map((p) => p.topic_id));
   const qs = pickSession({ bank: bank.filter((q) => ladder.has(q.topic_id)), plan, last, now: Date.now() }) as FullQ[];
   const active = plan.find((p) => p.status === "active");
-  return json({ kind: "practice", tutor: await tutorOn(sql, env, kid), lesson: active ? await lessonFor(active.topic_id) : null, questions: qs.map((q) => publicQ(q)) });
+  return practiceJson(await tutorOn(sql, env, kid), active ? await lessonFor(active.topic_id) : null, qs);
+}
+
+const lessonLines = (l: Row) =>
+  splitSentences([l.body_md, ...((l.worked ?? []) as unknown[]).map((w) => (typeof w === "string" ? w : ""))].join("\n"));
+
+/** Practice only: passages and lessons also come as sentence lists. Assessments never do. */
+function practiceJson(tutor: boolean, lesson: Row | null, qs: FullQ[]): Response {
+  return json({
+    kind: "practice", tutor,
+    lesson: lesson ? { ...lesson, lines: lessonLines(lesson) } : null,
+    questions: qs.map((q) => ({ ...publicQ(q), lines: q.passage ? splitSentences(q.passage) : [] })),
+  });
+}
+
+/**
+ * Chinese (or, for Chinese subjects, Malay) for each sentence of a passage or lesson the kid can see.
+ * The browser sends only an id, never text, and each sentence is translated once and then cached.
+ */
+async function translate(req: Request, env: Env, sql: Sql, kid: Row): Promise<Response> {
+  if (!(await tutorOn(sql, env, kid))) return json({ error: "off" }, 403);
+  const b = await body<{ question?: number; topic?: number }>(req);
+  let lines: string[] = [];
+  let source = 0; // a question id used to find the subject language
+  if (b?.question) {
+    const q = await visibleQuestion(sql, kid, Number(b.question));
+    if (q?.passage) { lines = splitSentences(q.passage); source = q.id; }
+  } else if (Number.isInteger(Number(b?.topic))) {
+    const r = (await sql`SELECT l.body_md, l.worked, q.id FROM lessons l JOIN questions q ON q.topic_id = l.topic_id
+      WHERE l.topic_id = ${Number(b!.topic)} AND q.status = 'approved' AND (q.family_id IS NULL OR q.family_id = ${kid.family_id}) LIMIT 1`) as Row[];
+    if (r[0]) { lines = lessonLines(r[0]); source = r[0].id; }
+  }
+  if (!lines.length) return json({ error: "bad" }, 400);
+  const target = (await subjectLanguage(sql, source)) === "zh" ? "ms" : "zh";
+  const hashes = await Promise.all(lines.map((l) => hashToken(l)));
+  const cached = (await sql`SELECT hash, translated FROM translations
+    WHERE family_id = ${kid.family_id} AND target = ${target} AND hash = ANY(${hashes}::text[])`) as Row[];
+  const have = new Map<string, string>(cached.map((r) => [r.hash, r.translated]));
+  const missing = lines.map((text, i) => ({ text, hash: hashes[i] })).filter((x, i, all) => !have.has(x.hash) && all.findIndex((y) => y.hash === x.hash) === i);
+  if (missing.length) {
+    try {
+      const made = await translateLines(env.ANTHROPIC_API_KEY!, missing.map((x) => x.text), target);
+      await sql`INSERT INTO translations (family_id, target, hash, source, translated)
+        SELECT ${kid.family_id}::uuid, ${target}, * FROM unnest(${missing.map((x) => x.hash)}::text[], ${missing.map((x) => x.text)}::text[], ${made}::text[])
+        ON CONFLICT DO NOTHING`;
+      missing.forEach((x, i) => have.set(x.hash, made[i]));
+    } catch (e) {
+      console.error("translate:", e instanceof Error ? e.message : e);
+      return json({ error: "unavailable" }, 502);
+    }
+  }
+  return json({ target, lines: hashes.map((h) => have.get(h) || "") });
 }
 
 async function visibleQuestion(sql: Sql, kid: Row, id: number): Promise<FullQ | null> {

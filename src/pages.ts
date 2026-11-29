@@ -40,7 +40,9 @@ button.flag{display:inline;width:auto;font-size:13px;padding:2px 8px;margin:0;bo
 input,textarea{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit}
 .big{font-size:44px;text-align:center;margin:8px 0}.streak{font-weight:700}.lv{font-size:14px;margin:3px 0}
 .review{font-size:14px;border-top:1px solid var(--rule);padding:8px 0}.ok{color:var(--good);margin:8px 0}.no{color:var(--bad);margin:8px 0}.hint{color:var(--soft-line);margin:8px 0}
-button.center{text-align:center}.chat{background:var(--soft);border-radius:12px;padding:10px;margin:10px 0}
+button.center{text-align:center}.speed button{font-size:13px;padding:6px 9px;margin:2px}
+.line{border:2px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}.line .src{font-size:18px;line-height:1.5;cursor:pointer}
+.line .tr{font-size:20px;line-height:1.6;color:var(--strong)}.line button{font-size:15px;padding:8px 12px;margin:6px 6px 0 0;display:inline-block;width:auto}.chat{background:var(--soft);border-radius:12px;padding:10px;margin:10px 0}
 .me{text-align:right;color:var(--muted);margin:6px 0}.bot{white-space:pre-wrap;margin:6px 0;line-height:1.5}.note{font-size:12px;color:var(--muted)}button.on{background:var(--active);border-color:var(--accent);font-weight:700}
 .tiles.subjects button{font-size:14px;padding:8px 12px}h3{font-size:16px;margin:16px 0 4px}`;
 
@@ -62,18 +64,50 @@ const remember=n=>{try{n?localStorage.setItem(NAMEKEY,n):localStorage.removeItem
 // Read aloud with the device's own voice (free, nothing leaves the app). For Malay, Indonesian is the closest fallback.
 const synth=window.speechSynthesis;if(synth)synth.getVoices();
 const hush=()=>{if(synth)synth.cancel()};
-const VOICE={ms:['ms-MY',/^ms([-_]|$)/i,/^id([-_]|$)/i,' tempat kosong '],en:['en-GB',/^en([-_]|$)/i,null,' blank '],zh:['zh-CN',/^(zh|cmn)([-_]|$)/i,null,' 空格 ']};
-const NOVOICE='🔇 Telefon belum ada suara ini. Android: Settings → cari “Text-to-speech” → Google → Install voice data → Bahasa Melayu.';
+const VOICE={ms:['ms-MY',/^ms([-_]|$)/i,/^id([-_]|$)/i,' tempat kosong ','Bahasa Melayu'],en:['en-GB',/^en([-_]|$)/i,null,' blank ','English'],
+  zh:['zh-CN',/^(zh|cmn)[-_](CN|Hans)/i,/^(zh|cmn)([-_]TW|$)/i,' 空格 ','中文 (普通话)']}; // Mandarin, not the Cantonese voices
+const SPEEDS=[['🐢',0.6],['Perlahan',0.75],['Biasa',0.9],['🐇 Laju',1.1]];
+let RATE=0.9;try{RATE=Number(localStorage.getItem('kidos-rate'))||0.9}catch(e){}
+const noVoice=n=>'🔇 Telefon belum ada suara ini. Android: Settings → cari “Text-to-speech” → Google → Install voice data → '+n+'.';
 function listenBtn(label,text,lang){
   if(!synth)return el('p','hint','🔇 Pelayar ini tidak boleh bercakap. Cuba buka dengan Chrome.');
   const b=btn(label,()=>{
-    const [code,main,alt,blank]=VOICE[lang||LANG]||VOICE.ms;
+    const [code,main,alt,blank,voiceName]=VOICE[lang||LANG]||VOICE.ms;
     const vs=synth.getVoices(),v=vs.find(x=>main.test(x.lang))||(alt&&vs.find(x=>alt.test(x.lang)));
-    if(vs.length&&!v){b.textContent=NOVOICE;return}
+    if(vs.length&&!v){b.textContent=noVoice(voiceName);return}
     hush();const u=new SpeechSynthesisUtterance(text.replace(/_{2,}/g,blank));
-    u.lang=v?v.lang.replace('_','-'):code;if(v)u.voice=v;u.rate=0.9;
-    u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')b.textContent=NOVOICE};synth.speak(u)},'skip');
+    u.lang=v?v.lang.replace('_','-'):code;if(v)u.voice=v;u.rate=RATE;
+    u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')b.textContent=noVoice(voiceName)};synth.speak(u)},'skip');
   return b;
+}
+function speedRow(){
+  if(!synth)return '';
+  const row=el('div','tiles speed');row.append(el('span','note','Kelajuan suara: '));
+  SPEEDS.forEach(([label,r])=>{const b=btn(label,()=>{RATE=r;try{localStorage.setItem('kidos-rate',String(r))}catch(e){}
+    document.querySelectorAll('.speed button').forEach(x=>x.classList.toggle('on',Number(x.dataset.r)===r))},r===RATE?'on':null);b.dataset.r=r;row.append(b)});
+  return row;
+}
+// Reading one sentence at a time: hear it, see it in the other language, hear that too.
+function lineBlock(text,lines,source){
+  const wrap=el('div'),whole=el('div','passage',text),list=el('div');list.hidden=true;
+  const toggle=btn('✂️ Pecah ayat demi ayat',()=>{const split=list.hidden;list.hidden=!split;whole.hidden=split;hush();
+    toggle.textContent=split?'📄 Tunjuk perenggan penuh':'✂️ Pecah ayat demi ayat';if(split&&!list.childElementCount)build()},'skip');
+  const other=LANG==='zh'?'ms':'zh',otherName=other==='zh'?'中文':'BM';let asked=null;
+  function build(){
+    list.append(speedRow());
+    if(tutorLive)list.append(el('div','note','Tekan '+otherName+' untuk terjemahan. Terjemahan AI mungkin ada silap.'));
+    lines.forEach((line,n)=>{
+      const card=el('div','line'),row=el('div','tiles'),tr=el('div','tr');
+      const say=listenBtn('🔊 '+(LANG==='zh'?'中文':LANG==='en'?'English':'Melayu'),line,LANG);
+      const words=el('div','src',(n+1)+'. '+line);words.onclick=()=>say.click&&say.click();
+      row.append(say);
+      if(tutorLive){const t=btn(otherName,async()=>{t.disabled=true;t.textContent='… ⏳';
+        try{asked=asked||api('/api/translate',source);const r=await asked;tr.textContent=r.lines[n];
+          const hear=listenBtn('🔊 '+otherName,r.lines[n],r.target);t.replaceWith(hear);hear.click&&hear.click()}
+        catch(e){asked=null;t.disabled=false;t.textContent=otherName+' (cuba lagi)'}});row.append(t)}
+      card.append(words,tr,row);list.append(card)});
+  }
+  wrap.append(whole,toggle,list);return wrap;
 }
 async function boot(){
   const s=await api('/api/state');
@@ -122,7 +156,7 @@ async function home(){
     app.append(btn('▶ Latihan hari ini (10 soalan)',()=>start('practice')))}
   if(!h.subject)app.append(el('p',null,'Belum ada soalan. Minta ibu bapa tambah bahan pelajaran!'));
   else app.append(btn(h.canAssess?'📝 Ujian bulanan':'📝 Ujian bulanan (lagi '+h.nextAssessDays+' hari)',()=>h.canAssess&&start('assessment'),h.canAssess?null:'skip'));
-  app.append(listenBtn('🔊 Uji suara Kidos','Hai '+h.kid.name+'! Saya Kidos. Jom belajar bersama Kirby!','ms'));
+  app.append(speedRow(),listenBtn('🔊 Uji suara Kidos','Hai '+h.kid.name+'! Saya Kidos. Jom belajar bersama Kirby!','ms'));
   app.append(btn('↩ Log keluar',async()=>{await api('/api/kid/logout',{});boot()},'skip'));
 }
 async function start(k,topic){
@@ -132,9 +166,8 @@ async function start(k,topic){
   Q=d.questions;setId=d.setId||null;tutorLive=!!d.tutor;i=0;ans={};t0=Date.now();
   if(!Q.length){app.append(el('p','no','Belum ada soalan. Minta ibu bapa tambah bahan pelajaran!'));return}
   if(d.lesson){const worked=(d.lesson.worked||[]).map(w=>typeof w==='string'?w:JSON.stringify(w));
-    app.replaceChildren(el('h2',null,'📖 Jom belajar dulu'),el('div','lesson',d.lesson.body_md));
-    worked.forEach(w=>app.append(el('div','lesson','💡 '+w)));
-    app.append(listenBtn('🔊 Dengar pelajaran',[d.lesson.body_md].concat(worked).join('. ')),
+    app.replaceChildren(el('h2',null,'📖 Jom belajar dulu'),lineBlock([d.lesson.body_md].concat(worked.map(w=>'💡 '+w)).join('\\n\\n'),d.lesson.lines||[],{topic:d.lesson.topic_id}));
+    app.append(speedRow(),listenBtn('🔊 Dengar pelajaran',[d.lesson.body_md].concat(worked).join('. ')),
       btn('Saya faham, jom mula! ➜',()=>{hush();show()}),btn('↩ Balik',home,'skip'));return}
   show();
 }
@@ -145,10 +178,11 @@ function show(){
   const fl=btn('🚩 Lapor',async()=>{if(!fl.dataset.sure){fl.dataset.sure='1';fl.textContent='🚩 Soalan salah? Tekan lagi';return}fl.disabled=true;
     try{await api('/api/kid/flag',{id:q.id})}catch(e){}fl.textContent='🚩 Terima kasih!';fl.disabled=true},'flag');
   top.append(fl);app.append(p,top);
-  if(q.passage)app.append(el('div','passage',q.passage));
+  // Sentence-by-sentence help is practice only; an assessment measures reading.
+  if(q.passage)app.append(kind==='practice'&&q.lines&&q.lines.length?lineBlock(q.passage,q.lines,{question:q.id}):el('div','passage',q.passage));
   app.append(el('h2',null,q.stem));
   // Practice only: in an assessment, reading the text himself is part of what is measured.
-  if(kind==='practice')app.append(listenBtn('🔊 Dengar soalan',[q.passage,q.stem].concat(q.type==='mcq'?q.options.map((o,k)=>'ABCD'[k]+'. '+o):[]).filter(Boolean).join('. ')));
+  if(kind==='practice')app.append(speedRow(),listenBtn('🔊 Dengar soalan',[q.passage,q.stem].concat(q.type==='mcq'?q.options.map((o,k)=>'ABCD'[k]+'. '+o):[]).filter(Boolean).join('. ')));
   if(q.hint&&kind==='practice'){const h=btn('💡 Petunjuk',()=>{h.replaceWith(el('div','hint','💡 '+q.hint))},'skip');app.append(h)}
   const box=el('div');app.append(box);
   if(q.type==='mcq'){q.options.forEach((o,k)=>box.append(btn('ABCD'[k]+'. '+o,()=>answer({choice:k},box))));
@@ -223,7 +257,7 @@ boot().catch(()=>{app.textContent='Alamak, ada masalah. Muat semula halaman.'});
 export const privacyHtml = () => head("Kidos – privacy", "en", "body{font-family:system-ui;max-width:640px;margin:0 auto;padding:12px;background:var(--page);color:var(--text);line-height:1.5}") + `<h2>Kidos privacy</h2>
 <p>Kidos is a private family learning app. A parent signs in with Google and creates each child's profile.</p>
 <ul><li><b>Stored:</b> the parent's email and name; each child's first name, school year, avatar and PIN (hashed); practice answers and results; study material the parent uploads; AI tutor conversations.</li>
-<li><b>AI tutor:</b> off unless a parent switches it on. When used, the exercise and the text the child types are sent to Anthropic (Claude) to produce a reply. Kidos does not add names or account details. The child is told it is an AI, and the parent can read every conversation.</li>
+<li><b>AI tutor:</b> off unless a parent switches it on. When used, the exercise, lesson or passage sentences to translate, and the text the child types are sent to Anthropic (Claude). Translations are saved. Kidos does not add names or account details. The child is told it is an AI, and the parent can read every conversation.</li>
 <li><b>Where:</b> hosted on Cloudflare; database on Neon (Singapore region). Sign-in uses Google. Reading aloud uses the device's own voice service.</li>
 <li><b>Sharing:</b> no advertising and no selling of data. A parent may connect their own Claude account to manage lessons and view results.</li>
 <li><b>Questions or deletion:</b> ask the parent who runs this family's account.</li></ul>
@@ -292,7 +326,7 @@ ${d.tutor.chats.some((c) => c.flagged) ? `<p class="err"><b>⚠️ ${d.tutor.cha
 <p>${!d.tutor.hasKey ? "Not set up: add the <b>ANTHROPIC_API_KEY</b> secret in Cloudflare (Worker → Settings → Variables and Secrets)."
   : d.tutor.on ? "<b>On.</b> After a practice answer your kid can ask why, ask for a translation, and gets comments on written answers." : "Off. Your kid cannot see it."}
 Limit: ${d.tutor.limit} AI replies per kid per day.</p>
-<p><small>The exercise and whatever your kid types are sent to Anthropic's Claude (Haiku) to write the reply; names and account details are not added. AI can be wrong. Check the conversations below. Turning it on means you consent to this for your kid.</small></p>
+<p><small>While it is on, the exercise, lesson or passage sentences to translate, and whatever your kid types are sent to Anthropic's Claude (Haiku); names and account details are not added. AI can be wrong. Check the conversations below. Turning it on means you consent to this for your kid.</small></p>
 ${d.tutor.hasKey ? `<button id="tt" data-on="${d.tutor.on ? "0" : "1"}">${d.tutor.on ? "Turn tutor off" : "Turn tutor on for my kids"}</button>
 <form id="try"><input name="message" maxlength="300" placeholder="Test it, e.g. Kenapa jawapannya begitu?" style="flex:1;min-width:200px"><button>Test reply</button><span class="err"></span></form><div id="tryout"></div>` : ""}
 <details${d.tutor.chats.some((c) => c.flagged) ? " open" : ""}><summary>Conversations (${d.tutor.chats.length} latest, flagged first)</summary>

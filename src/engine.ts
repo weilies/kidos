@@ -108,6 +108,25 @@ export function pickMission<T extends Q>(bank: T[], last: Map<number, LastSeen>,
     .sort((a, b) => Number(a.type === "write_sentence") - Number(b.type === "write_sentence") || a.level - b.level);
 }
 
+const NOT_AN_END = /(?:^|\s)(?:\d+|Dr|En|Pn|Cik|Sdr|Tn|Prof|Hj|No|Bil|Mr|Mrs|Ms|e\.g|i\.e)\.$/;
+/** Text as a list of sentences, for reading and translating one line at a time. */
+export function splitSentences(text: string, max = 60): string[] {
+  const out: string[] = [];
+  for (const line of String(text || "").split(/\n+/)) {
+    let held = "";
+    const pieces = line.match(/[^.!?。！？]*[.!?。！？]+["”’')\]」』]*|[^.!?。！？]+$/g) || [];
+    pieces.forEach((piece, i) => {
+      held += piece;
+      const next = pieces[i + 1];
+      // "3.5", "1. Baca" and "En. Ali" are not sentence ends.
+      if (next !== undefined && held.endsWith(".") && (!/^\s/.test(next) || NOT_AN_END.test(held.trim()))) return;
+      if (held.trim()) out.push(held.trim());
+      held = "";
+    });
+  }
+  return out.slice(0, max);
+}
+
 /** answers: most recent first, on this rung. Up at >=80% of last 10, down at <=40% (needs >=5 answers). */
 export function nextRung(cur: number, recent: boolean[]): number {
   const w = recent.slice(0, 10);

@@ -26,6 +26,9 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 - `src/tutor.ts`, `/api/tutor/ask|report`, `/api/parent/tutor[/test]`, dashboard section; DB `families.tutor_on`, `tutor_messages`. Tested with a mock AI only.
 - Library accepts PDF (pdf.js 4.10.38 from cdnjs, `isEvalSupported:false`), optional page range, 20 pages per material.
 
+## Added 2026-11-29: line-by-line reading
+- Speech speed (remembered per device); "Pecah ayat demi ayat" on passages and lessons; per-sentence listen + translation (`/api/translate`, table `translations`, needs the tutor switched on). Tested with a mock AI; real translation quality and Android Mandarin voice not yet checked.
+
 ## Open
 1. Owner manual checklist below (not yet passed).
 2. Not built (Phase 2): Tahun 3 diagnostic/placement questions, `/parent/review` approve/edit, `claude_requests` UI, weekly insights.
