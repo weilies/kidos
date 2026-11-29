@@ -278,7 +278,7 @@ export function parentLoginHtml(clientId: string): string {
 const CID=${JSON.stringify(clientId).replace(/</g, "\\u003c")};
 async function cb(r){const x=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({credential:r.credential})});
   if(x.ok)location.reload();else document.getElementById('e').textContent=x.status===403?'This Google account is not allowed. Ask the family owner to invite you.':'Sign-in failed, try again.'}
-const t=setInterval(()=>{if(window.google&&google.accounts&&google.accounts.id){clearInterval(t);google.accounts.id.initialize({client_id:CID,callback:cb});
+const gTimer=setInterval(()=>{if(window.google&&google.accounts&&google.accounts.id){clearInterval(gTimer);google.accounts.id.initialize({client_id:CID,callback:cb});
   google.accounts.id.renderButton(document.getElementById('g'),{theme:'filled_blue',size:'large'})}},200);
 </script></body></html>`;
 }
