@@ -3,5 +3,5 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
 # Secrets (Cloudflare dashboard -> Settings -> Variables and Secrets, type "Secret"):
-#   DATABASE_URL, GOOGLE_CLIENT_ID, KID_EMAIL, PARENT_EMAIL, SESSION_SECRET
+#   DATABASE_URL, GOOGLE_CLIENT_ID, ALLOWED_PARENT_EMAILS, SESSION_SECRET
 # See README.md for the full setup.

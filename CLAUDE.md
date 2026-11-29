@@ -23,7 +23,7 @@ Parents sign in with Google; kids use PIN profiles. AI-generated questions go li
 ```
 npm i
 npx tsc --noEmit          # must pass before every commit
-npx -y tsx test/*.ts      # unit tests for engine/auth (add them; pure functions, no network)
+npm test                  # unit tests for engine/auth (pure functions, no network)
 ```
 
 ## Rules

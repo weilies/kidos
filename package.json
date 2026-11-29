@@ -1,10 +1,12 @@
 {
-  "name": "kid-learning",
+  "name": "kidos",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "for f in test/*.test.*; do npx -y tsx $f || exit 1; done",
+    "seed": "npx -y tsx scripts/gen-seed.ts > seed.sql"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0"
