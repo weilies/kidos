@@ -1,6 +1,6 @@
 # Handoff – where we are (updated 2026-11-29)
 
-**Phase 1 (multi-kid foundation) is code-complete, pushed to `main`, DB applied. Deployment/Google/secrets are NOT yet confirmed.**
+**Phase 1 (multi-kid foundation) is code-complete, DB applied and deployed. Parent sign-in works on the deployed Worker. The manual checklist is not yet passed.**
 Do not start Phase 2 until the owner has clicked through the checklist below and says Phase 1 passes.
 
 ## Done
@@ -10,12 +10,17 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
   per-kid practice (70/30 hybrid, rungs 1-4, `/api/check`, 🚩 flag, auto-quarantine), monthly assessment (21 days), streak, parent dashboard (weekly 5-question sample with keys, flagged list, invite co-parent), per-kid report + CSV.
 - Tests: `npm test` (engine 13, auth 7), `npx tsc --noEmit` clean. Tenant isolation checked with SQL on a throwaway Neon branch `phase1-isolation-test` (safe to delete).
 
-## Not done / open
-1. **Cloudflare Worker** `kidos` – not confirmed to exist (Cloudflare MCP could not fetch it). Create via Workers & Pages → Import repository `weilies/kidos`, deploy command `npx wrangler deploy`.
-2. **Google OAuth client** (Testing mode, authorised JS origin = Worker URL, every parent Gmail added as test user) – not created.
-3. **Worker secrets**: `DATABASE_URL` (pooled), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET` (32+ chars). Delete old `KID_EMAIL`/`PARENT_EMAIL`. Never print or commit values.
-4. Owner manual checks (not yet run): see README "Setup" and the list below.
-5. Not built (needs Claude content jobs, Phase 2): Tahun 3 diagnostic/placement questions, `lessons` rows, output-type questions (`cloze_typed`/`order_words`/`write_sentence`; UI exists, no data), `/parent/review`, `claude_requests` UI, weekly insights.
+## Deployment (set up 2026-11-29)
+- Cloudflare Worker `kidos`: https://kidos.weilies-chok.workers.dev, Git integration on `weilies/kidos`, production branch `main`, no build command, deploy command `npx wrangler deploy`. Preview builds are on (default).
+- Google OAuth: Web client `Kidos` in the existing GCP project `next-novas` (not a separate `kidos` project). JS origins: the Worker URL and `http://localhost:8787`; no redirect URIs.
+  That project is shared with other apps and is External / In production: the consent screen shows "Next Novas" and no test users are needed. Do not change its branding or audience for Kidos. `ALLOWED_PARENT_EMAILS` controls who can create a family.
+- Worker secrets set: `DATABASE_URL` (pooled), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET`. No old `KID_EMAIL`/`PARENT_EMAIL` existed. Never print or commit values.
+- Verified: `/parent` shows the Google button; sign-in with an allow-listed account loads the dashboard with questions from the database.
+
+## Open
+1. Owner manual checklist below (not yet passed).
+2. Not built (needs Claude content jobs, Phase 2): Tahun 3 diagnostic/placement questions, `lessons` rows, output-type questions (`cloze_typed`/`order_words`/`write_sentence`; UI exists, no data), `/parent/review`, `claude_requests` UI, weekly insights.
+3. Docs drift: README "Setup" and `CLAUDE.md` still describe a Testing-mode consent screen, and `CLAUDE.md` "Current state" still says deploy is pending.
 
 ## Manual checklist (owner)
 - [ ] `/parent` sign-in with allow-listed Gmail creates a family; add a kid.
@@ -35,3 +40,4 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 - Neon org is managed via Vercel Marketplace: never create/delete projects with the Neon MCP. Ask before any DROP/DELETE/TRUNCATE.
 - `scripts/v1-questions.ts` exists only to regenerate `seed.sql` (`npm run seed`); it is not imported by the app.
 - Workers deploy on push to `main`; Claude on the web cannot run `wrangler`.
+- Worker Logs/Traces are off (Settings → Observability). Turn Logs on before debugging a runtime error.
