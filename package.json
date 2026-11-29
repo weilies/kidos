@@ -9,6 +9,7 @@
     "seed": "npx -y tsx scripts/gen-seed.ts > seed.sql"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@neondatabase/serverless": "^1.0.0"
   },
   "devDependencies": {

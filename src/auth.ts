@@ -3,7 +3,9 @@
 export type Kind = "parent" | "kid";
 export interface ParentTok { t: "parent"; pid: string; fam: string; email: string; exp: number }
 export interface KidTok { t: "kid"; kid: string; fam: string; exp: number }
-export type Tok = ParentTok | KidTok;
+/** Proof that a kid already answered question q, so the tutor cannot be used to get answers beforehand. */
+export interface AskTok { t: "ask"; kid: string; q: number; a: string; exp: number }
+export type Tok = ParentTok | KidTok | AskTok;
 
 export const COOKIE: Record<Kind, { name: string; maxAge: number }> = {
   parent: { name: "sid", maxAge: 30 * 86400 },
@@ -24,7 +26,7 @@ export async function sign(tok: Tok, secret: string): Promise<string> {
   const sig = b64u(await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(p)));
   return `${p}.${sig}`;
 }
-export async function verify<K extends Kind>(value: string, kind: K, secret: string, now = Date.now()): Promise<Extract<Tok, { t: K }> | null> {
+export async function verify<K extends Tok["t"]>(value: string, kind: K, secret: string, now = Date.now()): Promise<Extract<Tok, { t: K }> | null> {
   const [p, sig] = (value || "").split(".");
   if (!p || !sig || !secret) return null;
   try {

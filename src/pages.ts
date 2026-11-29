@@ -40,14 +40,15 @@ button.flag{display:inline;width:auto;font-size:13px;padding:2px 8px;margin:0;bo
 input,textarea{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit}
 .big{font-size:44px;text-align:center;margin:8px 0}.streak{font-weight:700}.lv{font-size:14px;margin:3px 0}
 .review{font-size:14px;border-top:1px solid var(--rule);padding:8px 0}.ok{color:var(--good);margin:8px 0}.no{color:var(--bad);margin:8px 0}.hint{color:var(--soft-line);margin:8px 0}
-button.center{text-align:center}button.on{background:var(--active);border-color:var(--accent);font-weight:700}
+button.center{text-align:center}.chat{background:var(--soft);border-radius:12px;padding:10px;margin:10px 0}
+.me{text-align:right;color:var(--muted);margin:6px 0}.bot{white-space:pre-wrap;margin:6px 0;line-height:1.5}.note{font-size:12px;color:var(--muted)}button.on{background:var(--active);border-color:var(--accent);font-weight:700}
 .tiles.subjects button{font-size:14px;padding:8px 12px}h3{font-size:16px;margin:16px 0 4px}`;
 
 export const kidAppHtml = () => head("Kidos", "ms", KID_CSS) + `<main><div class="card" id="app">Memuatkan…</div></main><script>
 const app=document.getElementById('app');
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const btn=(txt,fn,cls)=>{const b=el('button',cls||null,txt);b.onclick=fn;return b};
-let SUBJ='bm',LANG='ms',Q=[],i=0,ans={},kind='practice',setId=null,t0=0;
+let tutorLive=false,SUBJ='bm',LANG='ms',Q=[],i=0,ans={},kind='practice',setId=null,t0=0;
 try{SUBJ=localStorage.getItem('kidos-subject')||'bm'}catch(e){}
 async function api(path,body){
   const r=await fetch(path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined);
@@ -83,7 +84,7 @@ function askName(){
   app.replaceChildren(el('h2',null,'Hai! 👋 Siapa nama kamu?'));
   const f=el('form'),inp=el('input');inp.placeholder='Nama kamu';inp.maxLength=40;inp.autocomplete='off';inp.setAttribute('aria-label','Nama kamu');
   f.append(inp,el('button','center','Seterusnya ➜'));f.onsubmit=e=>{e.preventDefault();const n=inp.value.trim();if(n)pin(n)};
-  const a=el('a',null,'Ibu bapa: log masuk di sini');a.href='/parent';app.append(f,a);inp.focus();
+  const a=el('a',null,'Ibu bapa: log masuk di sini');a.href='/parent';const pv=el('a','note','Privasi');pv.href='/privacy';app.append(f,a,el('br'),pv);inp.focus();
 }
 function pin(name,msg){
   let v='',busy=false;app.replaceChildren(el('h2',null,name+', masukkan PIN kamu 🔑'));
@@ -128,7 +129,7 @@ async function start(k,topic){
   kind=k;let d;
   try{d=await api('/api/kid/session?subject='+SUBJ+'&kind='+k+(topic?'&topic='+topic:''))}
   catch(e){app.append(el('p','no',e.status===429?'Ujian bulanan sudah diambil baru-baru ini.':'Alamak, ada masalah. Cuba lagi.'));return}
-  Q=d.questions;setId=d.setId||null;i=0;ans={};t0=Date.now();
+  Q=d.questions;setId=d.setId||null;tutorLive=!!d.tutor;i=0;ans={};t0=Date.now();
   if(!Q.length){app.append(el('p','no','Belum ada soalan. Minta ibu bapa tambah bahan pelajaran!'));return}
   if(d.lesson){const worked=(d.lesson.worked||[]).map(w=>typeof w==='string'?w:JSON.stringify(w));
     app.replaceChildren(el('h2',null,'📖 Jom belajar dulu'),el('div','lesson',d.lesson.body_md));
@@ -159,16 +160,44 @@ function show(){
   else{const inp=el(q.type==='write_sentence'?'textarea':'input');if(q.type==='write_sentence'){inp.rows=5;inp.maxLength=1000}
     inp.placeholder=q.type==='write_sentence'?'Tulis jawapan dalam ayat penuh…':'Taip jawapan…';box.append(inp,btn('Hantar ✔',()=>answer({text:inp.value},box)))}
 }
+const AI_NOTE='🤖 Kidos AI ialah komputer, bukan orang, dan boleh tersalah. Jangan beritahu nama penuh, alamat atau rahsia. Kalau rasa tak selesa, beritahu ibu atau ayah. Ibu bapa boleh baca perbualan ini.';
+function botReply(box,r,lang){
+  const wrap=el('div');wrap.append(el('div','bot','🤖 '+r.reply),listenBtn('🔊 Dengar',r.reply,lang));
+  const rep=btn('🚩 Lapor jawapan AI',async()=>{rep.disabled=true;try{await api('/api/tutor/report',{id:r.id})}catch(e){}rep.textContent='🚩 Dilaporkan kepada ibu bapa'},'flag');
+  wrap.append(rep);box.append(wrap);
+}
+function chatPanel(token){
+  const box=el('div','chat'),log=el('div'),inp=el('input');inp.placeholder='Tanya Kidos… contoh: apa maksud “layu”?';inp.maxLength=300;inp.setAttribute('aria-label','Tanya Kidos');
+  const quick=el('div','tiles'),controls=[];
+  async function send(text){
+    text=text.trim();if(!text)return;controls.forEach(c=>c.disabled=true);
+    log.append(el('div','me',text));const wait=el('div','note','Kidos sedang berfikir… 🤔');log.append(wait);
+    try{const r=await api('/api/tutor/ask',{token:token,message:text});wait.remove();botReply(log,r);inp.value=''}
+    catch(e){wait.textContent=e.status===429?'Cukup untuk hari ini! Esok boleh tanya lagi. 🌙':'Kidos tak dapat jawab sekarang. Cuba lagi.'}
+    controls.forEach(c=>c.disabled=false);
+  }
+  [['❓ Kenapa?','Kenapa jawapannya begitu?'],['中文 Terjemah','Terjemahkan soalan dan jawapan yang betul ke dalam Bahasa Cina.'],['💡 Contoh lain','Beri satu contoh lain yang mudah.']]
+    .forEach(([label,msg])=>{const b=btn(label,()=>send(msg));controls.push(b);quick.append(b)});
+  const go=btn('Hantar ✔',()=>send(inp.value),'center');controls.push(go);
+  inp.onkeydown=e=>{if(e.key==='Enter')send(inp.value)};
+  box.append(el('div','note',AI_NOTE),log,quick,inp,go);return box;
+}
 async function answer(a,box){
   const q=Q[i];ans[q.id]=a;
   if(kind!=='practice')return next();
   box.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=true);
+  const reading=tutorLive&&q.type==='write_sentence'?el('p','hint','🤖 Kidos sedang membaca jawapan kamu…'):null;
+  if(reading)app.append(reading);
   let r;try{r=await api('/api/check',Object.assign({id:q.id},a))}catch(e){return next()}
+  if(reading)reading.remove();
   if(q.type==='mcq'){const bs=box.querySelectorAll('button');if(r.answer!=null&&bs[r.answer])bs[r.answer].classList.add('good');
     if(a.choice>=0&&!r.correct&&bs[a.choice])bs[a.choice].classList.add('bad')}
-  const msg=r.correct===null?'✍️ Bagus! Ayat kamu akan disemak, maklum balas datang nanti.':r.correct?'✓ Betul! ':'✗ Jawapan: '+r.key+'. ';
+  const comment=r.tutor&&r.tutor.comment;
+  const msg=r.correct===null?(comment?'✍️ Bagus! ':'✍️ Bagus! Ayat kamu akan disemak, maklum balas datang nanti.'):r.correct?'✓ Betul! ':'✗ Jawapan: '+r.key+'. ';
   app.append(el('div',r.correct===false?'no':'ok',msg+(r.why||'')));
   app.append(listenBtn('🔊 Dengar penerangan',msg.replace(/[✓✗✍️]/g,'')+(r.why||'')));
+  if(comment){const c=el('div','chat');c.append(el('div','note',AI_NOTE));botReply(c,comment);app.append(c)}
+  if(r.tutor){const open=btn('💬 Tanya Kidos (AI)',()=>open.replaceWith(chatPanel(r.tutor.token)),'center');app.append(open)}
   app.append(btn(i+1<Q.length?'Seterusnya ➜':'Selesai ✅',next));
 }
 function next(){hush();i++;i<Q.length?show():finish()}
@@ -181,7 +210,7 @@ async function finish(){
     el('p',null,pc>=.8?'Hebat! Kamu macam Optimus Prime — pemimpin sejati! 🚗🤖':pc>=.5?'Bagus! Kirby pun mula kecil sebelum jadi hebat. Sedut lagi ilmu! 🌸':'Tak apa! Dalam Terraria pun kena gali dulu baru jumpa harta karun. Esok kita gali lagi ⛏️'));
   app.append(el('p','streak','🔥 '+d.streak+' hari berturut-turut'));
   const written=Q.filter(q=>q.type==='write_sentence').length;
-  if(written)app.append(el('p','hint','✍️ '+written+' jawapan bertulis akan disemak. Maklum balas muncul di halaman utama.'));
+  if(written)app.append(el('p','hint',tutorLive?'✍️ Maklum balas untuk jawapan bertulis ada di halaman utama.':'✍️ '+written+' jawapan bertulis akan disemak. Maklum balas muncul di halaman utama.'));
   d.changes.forEach(c=>app.append(el('div','lv',c.mastered?'🏆 '+c.title+' dikuasai! Topik baru dibuka!':c.to>c.from?'⬆ '+c.title+': naik ke Tangga '+c.to+'!':'⬇ '+c.title+': kita ulang asas dulu (Tangga '+c.to+')')));
   if(kind==='assessment')d.results.filter(r=>r.correct===false).forEach(r=>{const q=Q.find(x=>x.id===r.id);const v=el('div','review');
     v.append(el('div','no','✗ '+q.stem),el('div','ok','✓ '+r.key),el('small',null,r.why));app.append(v)});
@@ -189,6 +218,16 @@ async function finish(){
 }
 boot().catch(()=>{app.textContent='Alamak, ada masalah. Muat semula halaman.'});
 </script></body></html>`;
+
+// ---------------------------------------------------------------- privacy note (public, factual)
+export const privacyHtml = () => head("Kidos – privacy", "en", "body{font-family:system-ui;max-width:640px;margin:0 auto;padding:12px;background:var(--page);color:var(--text);line-height:1.5}") + `<h2>Kidos privacy</h2>
+<p>Kidos is a private family learning app. A parent signs in with Google and creates each child's profile.</p>
+<ul><li><b>Stored:</b> the parent's email and name; each child's first name, school year, avatar and PIN (hashed); practice answers and results; study material the parent uploads; AI tutor conversations.</li>
+<li><b>AI tutor:</b> off unless a parent switches it on. When used, the exercise and the text the child types are sent to Anthropic (Claude) to produce a reply. Kidos does not add names or account details. The child is told it is an AI, and the parent can read every conversation.</li>
+<li><b>Where:</b> hosted on Cloudflare; database on Neon (Singapore region). Sign-in uses Google. Reading aloud uses the device's own voice service.</li>
+<li><b>Sharing:</b> no advertising and no selling of data. A parent may connect their own Claude account to manage lessons and view results.</li>
+<li><b>Questions or deletion:</b> ask the parent who runs this family's account.</li></ul>
+<p><a href="/">Home</a></p></body></html>`;
 
 // ================================================================ parent (English)
 
@@ -200,7 +239,7 @@ form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}input,select,button{
 
 export function parentLoginHtml(clientId: string): string {
   return head("Kidos – parent sign-in", "en", P_CSS) + `<script src="https://accounts.google.com/gsi/client" async defer></script>
-<h2>Kidos · Parent sign-in</h2><p>Sign in with your Google account. Kids sign in on the <a href="/">home page</a> with their name and PIN.</p><div id="g"></div><p class="err" id="e"></p>
+<h2>Kidos · Parent sign-in</h2><p>Sign in with your Google account. Kids sign in on the <a href="/">home page</a> with their name and PIN. <a href="/privacy">Privacy</a></p><div id="g"></div><p class="err" id="e"></p>
 <script>
 const CID=${JSON.stringify(clientId).replace(/</g, "\\u003c")};
 async function cb(r){const x=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({credential:r.credential})});
@@ -225,6 +264,8 @@ export interface DashData {
   flagged: { id: number; skill: string; stem: string; flag_note: string | null }[];
   avatars: string[];
   connector: { created_at: string; last_used_at: string | null } | null;
+  tutor: { hasKey: boolean; on: boolean; limit: number;
+    chats: { kid: string; stem: string; kind: string; kid_text: string; reply: string | null; flagged: boolean; flag_note: string | null; created_at: string; tokens: number }[] };
 }
 
 export function parentDashboardHtml(d: DashData): string {
@@ -246,6 +287,17 @@ Latest ${k.latest ?? "–"}% ${delta == null ? "" : `<span style="color:${delta 
 <select name="avatar">${d.avatars.map((a) => `<option>${esc(a)}</option>`).join("")}</select>
 <input name="pin" inputmode="numeric" pattern="\\d{4,6}" placeholder="PIN (4-6 digits)" required size="10"><button>Add</button><span class="err"></span></form>
 <h3>Kid sign-in</h3><p>On any phone, tablet or computer, open <a href="/" id="kidurl">the home page</a> and enter the kid's first name and PIN. A kid signing in also signs you out on that device. On a shared device, sign out here when you finish.</p>
+<h3>Kidos AI tutor</h3>
+${d.tutor.chats.some((c) => c.flagged) ? `<p class="err"><b>⚠️ ${d.tutor.chats.filter((c) => c.flagged).length} flagged conversation(s). Please read them below.</b></p>` : ""}
+<p>${!d.tutor.hasKey ? "Not set up: add the <b>ANTHROPIC_API_KEY</b> secret in Cloudflare (Worker → Settings → Variables and Secrets)."
+  : d.tutor.on ? "<b>On.</b> After a practice answer your kid can ask why, ask for a translation, and gets comments on written answers." : "Off. Your kid cannot see it."}
+Limit: ${d.tutor.limit} AI replies per kid per day.</p>
+<p><small>The exercise and whatever your kid types are sent to Anthropic's Claude (Haiku) to write the reply; names and account details are not added. AI can be wrong. Check the conversations below. Turning it on means you consent to this for your kid.</small></p>
+${d.tutor.hasKey ? `<button id="tt" data-on="${d.tutor.on ? "0" : "1"}">${d.tutor.on ? "Turn tutor off" : "Turn tutor on for my kids"}</button>
+<form id="try"><input name="message" maxlength="300" placeholder="Test it, e.g. Kenapa jawapannya begitu?" style="flex:1;min-width:200px"><button>Test reply</button><span class="err"></span></form><div id="tryout"></div>` : ""}
+<details${d.tutor.chats.some((c) => c.flagged) ? " open" : ""}><summary>Conversations (${d.tutor.chats.length} latest, flagged first)</summary>
+<ol>${d.tutor.chats.map((c) => `<li>${c.flagged ? `<b class="err">⚠️ ${esc(c.flag_note || "flagged")}</b><br>` : ""}<small>${esc(c.kid)} · ${esc(fmt(c.created_at))} · ${c.kind === "mark" ? "written answer" : "question"} · ${c.tokens} tokens · ${esc(c.stem)}</small><br>
+<b>Kid:</b> ${esc(c.kid_text)}<br><b>AI:</b> ${esc(c.reply || "(no reply)")}</li>`).join("") || "<li>None yet.</li>"}</ol></details>
 <h3>Connect your Claude</h3>
 <p>Lets <b>your</b> Claude read the materials you add, build missions and review results. ${d.connector
   ? `A link is active (created ${esc(fmt(d.connector.created_at))}; ${d.connector.last_used_at ? "last used " + esc(fmt(d.connector.last_used_at)) : "not used yet"}).`
@@ -265,6 +317,12 @@ form('add','/api/parent/kids',f=>({name:f.get('name'),year:Number(f.get('year'))
 form('inv','/api/parent/invite',f=>({email:f.get('email')}));
 document.querySelectorAll('.pinform').forEach(F=>form(F.id,'/api/parent/kids/'+F.dataset.kid+'/pin',f=>({pin:f.get('pin')}),()=>{F.querySelector('.err').textContent='Saved ✓'}));
 document.getElementById('kidurl').textContent=location.origin;
+const tt=document.getElementById('tt');if(tt)tt.onclick=async()=>{tt.disabled=true;await post('/api/parent/tutor',{on:tt.dataset.on==='1'});location.reload()};
+const tr=document.getElementById('try');if(tr)tr.onsubmit=async e=>{e.preventDefault();const E=tr.querySelector('.err'),O=document.getElementById('tryout'),B=tr.querySelector('button');
+  E.textContent='';O.textContent='Asking…';B.disabled=true;
+  try{const d=await post('/api/parent/tutor/test',{message:new FormData(tr).get('message')});O.textContent='';
+    [['Question used',d.stem],['AI reply',d.reply],['Tokens',d.tokens]].forEach(([k,v])=>{const p=document.createElement('p'),b=document.createElement('b');b.textContent=k+': ';p.append(b,String(v));O.append(p)})}
+  catch(x){O.textContent='';E.textContent=x.message}B.disabled=false};
 document.getElementById('mk').onclick=async()=>{try{const d=await post('/api/parent/connector',{});const u=document.getElementById('cu');u.value=d.url;document.getElementById('cl').hidden=false;u.select()}catch(x){document.getElementById('ce').textContent=x.message}};
 document.getElementById('cp').onclick=async e=>{const u=document.getElementById('cu');u.select();try{await navigator.clipboard.writeText(u.value);e.target.textContent='Copied ✓'}catch(x){e.target.textContent='Select and copy'}};
 const rv=document.getElementById('rv');if(rv)rv.onclick=async()=>{await post('/api/parent/connector/revoke',{});location.reload()};

@@ -90,3 +90,11 @@ CREATE INDEX IF NOT EXISTS material_files_material_idx ON material_files(materia
 CREATE TABLE IF NOT EXISTS mcp_tokens (
   family_id uuid PRIMARY KEY REFERENCES families(id), token_hash text NOT NULL UNIQUE,      -- SHA-256 of the URL secret
   created_at timestamptz NOT NULL DEFAULT now(), last_used_at timestamptz NULL);
+-- 2026-11-29: Kidos AI tutor (additive). Off until a parent switches it on.
+ALTER TABLE families ADD COLUMN IF NOT EXISTS tutor_on bool NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS tutor_messages (
+  id serial PRIMARY KEY, family_id uuid NOT NULL REFERENCES families(id), kid_id uuid NOT NULL REFERENCES kids(id),
+  question_id int NOT NULL REFERENCES questions(id), kind text NOT NULL CHECK (kind IN ('ask','mark')),
+  kid_text text NOT NULL, reply text NULL, flagged bool NOT NULL DEFAULT false, flag_note text NULL,
+  input_tokens int NULL, output_tokens int NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS tutor_messages_kid_idx ON tutor_messages(kid_id, created_at DESC);

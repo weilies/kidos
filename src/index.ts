@@ -5,17 +5,20 @@ import {
 } from "./engine";
 import {
   clearCookie, hashPin, hashToken, isAllowedParent, lockRemaining, newToken, normName, PIN_RE, readTok, setCookie, sign, verifyGoogle, verifyPin,
-  type KidTok, type ParentTok,
+  verify, type KidTok, type ParentTok,
 } from "./auth";
 import { kidAppHtml, parentDashboardHtml, parentLoginHtml, kidReportHtml, notFoundHtml } from "./pages";
 import { libraryHtml } from "./library";
 import { handleMcp } from "./mcp";
+import { callTutor, DAILY_LIMIT, MAX_ASK, type Exercise, type Turn } from "./tutor";
+import { privacyHtml } from "./pages";
 
 export interface Env {
   DATABASE_URL: string;
   GOOGLE_CLIENT_ID: string;
   ALLOWED_PARENT_EMAILS: string;
   SESSION_SECRET: string;
+  ANTHROPIC_API_KEY?: string; // optional: without it the AI tutor stays hidden
 }
 type Sql = NeonQueryFunction<false, false>;
 type Row = Record<string, any>;
@@ -67,6 +70,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
 
   if (m === "GET" && p === "/") return html(kidAppHtml());
+  if (m === "GET" && p === "/privacy") return html(privacyHtml());
   if (m === "POST" && p === "/api/login") return parentLogin(req, env);
   if (m === "POST" && p === "/api/logout")
     return json({ ok: true }, 200, [["set-cookie", clearCookie("parent")], ["set-cookie", clearCookie("kid")]]);
@@ -95,8 +99,10 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (!kid) return json({ error: "auth" }, 401, { "set-cookie": clearCookie("kid") });
     if (m === "GET" && p === "/api/kid/home") return kidHome(sql, kid, subjectOf(url));
     if (m === "GET" && p === "/api/kid/session")
-      return kidSession(sql, kid, subjectOf(url), url.searchParams.get("kind") === "assessment", Number(url.searchParams.get("topic")) || 0);
-    if (m === "POST" && p === "/api/check") return check(req, sql, kid);
+      return kidSession(sql, env, kid, subjectOf(url), url.searchParams.get("kind") === "assessment", Number(url.searchParams.get("topic")) || 0);
+    if (m === "POST" && p === "/api/check") return check(req, env, sql, kid);
+    if (m === "POST" && p === "/api/tutor/ask") return tutorAsk(req, env, sql, kid);
+    if (m === "POST" && p === "/api/tutor/report") return tutorReport(req, sql, kid);
     if (m === "POST" && p === "/api/kid/submit") return submit(req, sql, kid);
     if (m === "POST" && p === "/api/kid/flag") return flag(req, sql, kid);
     return json({ error: "not_found" }, 404);
@@ -144,7 +150,7 @@ async function parentRoutes(req: Request, env: Env, sql: Sql, pt: ParentTok, url
   const m = req.method;
   const fam = pt.fam;
 
-  if (m === "GET" && p === "/parent") return parentDashboard(sql, pt);
+  if (m === "GET" && p === "/parent") return parentDashboard(sql, env, pt);
 
   let mm = /^\/parent\/kids\/([^/]+)(\/export\.csv)?$/.exec(p);
   if (m === "GET" && mm) {
@@ -207,6 +213,31 @@ async function parentRoutes(req: Request, env: Env, sql: Sql, pt: ParentTok, url
   if (m === "POST" && p === "/api/parent/connector/revoke") {
     await sql`DELETE FROM mcp_tokens WHERE family_id = ${fam}`;
     return json({ ok: true });
+  }
+
+  if (m === "POST" && p === "/api/parent/tutor") {
+    const b = await body<{ on?: boolean }>(req);
+    await sql`UPDATE families SET tutor_on = ${b?.on === true} WHERE id = ${fam}`;
+    return json({ ok: true });
+  }
+  if (m === "POST" && p === "/api/parent/tutor/test") {
+    // Lets the parent judge the AI's Malay (and check the key works) without using the kid's login.
+    if (!env.ANTHROPIC_API_KEY) return json({ error: "Add the ANTHROPIC_API_KEY secret in Cloudflare first." }, 400);
+    const b = await body<{ message?: string }>(req);
+    const message = String(b?.message || "").trim().slice(0, MAX_ASK);
+    if (!message) return json({ error: "Type a message." }, 400);
+    const q = ((await sql`SELECT id, type, options, answer, accepted, stem, passage, explanation, year FROM questions
+      WHERE status = 'approved' AND subject_id = 'bm' AND type = 'mcq' AND (family_id IS NULL OR family_id = ${fam}) ORDER BY random() LIMIT 1`) as Row[])[0];
+    if (!q) return json({ error: "No question to test with." }, 400);
+    const full = { ...q, options: q.options ?? [], accepted: q.accepted ?? [] } as unknown as FullQ;
+    try {
+      const r = await callTutor(env.ANTHROPIC_API_KEY, { language: "ms", year: q.year, task: "ask", exercise: exerciseOf(full, "(parent test)"), history: [], message });
+      return json({ stem: q.stem, reply: r.reply, tokens: r.inputTokens + r.outputTokens });
+    } catch (e) {
+      console.error("tutor test:", e instanceof Error ? e.message : e);
+      const status = (e as { status?: number }).status;
+      return json({ error: status === 401 ? "The API key was rejected." : status === 429 ? "Rate or spend limit reached." : "The AI did not answer" + (status ? ` (HTTP ${status})` : "") + "." }, 502);
+    }
   }
 
   if (m === "POST" && p === "/api/parent/invite") {
@@ -408,7 +439,7 @@ async function currentAssessment(sql: Sql, kid: Row, subject: string, bank: Full
   return { id: r[0].id as number, ids };
 }
 
-async function kidSession(sql: Sql, kid: Row, subject: string, assessment: boolean, topic: number): Promise<Response> {
+async function kidSession(sql: Sql, env: Env, kid: Row, subject: string, assessment: boolean, topic: number): Promise<Response> {
   const bank = await bankFor(sql, kid, subject);
   const last = await lastSeen(sql, kid, subject);
   if (assessment) {
@@ -425,13 +456,13 @@ async function kidSession(sql: Sql, kid: Row, subject: string, assessment: boole
   if (topic) {
     const own = bank.filter((q) => q.topic_id === topic); // bank is already limited to what this kid may see
     if (!own.length) return json({ error: "empty" }, 404);
-    return json({ kind: "practice", lesson: await lessonFor(topic), questions: pickMission(own, last).map((q) => publicQ(q)) });
+    return json({ kind: "practice", tutor: await tutorOn(sql, env, kid), lesson: await lessonFor(topic), questions: pickMission(own, last).map((q) => publicQ(q)) });
   }
   const { plan } = await planFor(sql, kid, bank);
   const ladder = new Set(plan.map((p) => p.topic_id));
   const qs = pickSession({ bank: bank.filter((q) => ladder.has(q.topic_id)), plan, last, now: Date.now() }) as FullQ[];
   const active = plan.find((p) => p.status === "active");
-  return json({ kind: "practice", lesson: active ? await lessonFor(active.topic_id) : null, questions: qs.map((q) => publicQ(q)) });
+  return json({ kind: "practice", tutor: await tutorOn(sql, env, kid), lesson: active ? await lessonFor(active.topic_id) : null, questions: qs.map((q) => publicQ(q)) });
 }
 
 async function visibleQuestion(sql: Sql, kid: Row, id: number): Promise<FullQ | null> {
@@ -441,12 +472,81 @@ async function visibleQuestion(sql: Sql, kid: Row, id: number): Promise<FullQ | 
   return r[0] ? ({ ...r[0], options: r[0].options ?? [], accepted: r[0].accepted ?? [] } as FullQ) : null;
 }
 
-async function check(req: Request, sql: Sql, kid: Row): Promise<Response> {
+async function check(req: Request, env: Env, sql: Sql, kid: Row): Promise<Response> {
   const b = await body<{ id?: number; choice?: number; text?: string }>(req);
   const q = await visibleQuestion(sql, kid, Number(b?.id));
   if (!q) return json({ error: "bad" }, 400);
-  const correct = grade(q, { choice: b?.choice, text: b?.text });
-  return json({ correct, answer: q.type === "mcq" ? q.answer : null, key: keyText(q), why: q.explanation || "" });
+  const text = typeof b?.text === "string" ? b.text.slice(0, 1000).trim() : "";
+  const correct = grade(q, { choice: b?.choice, text });
+  const result = { correct, answer: q.type === "mcq" ? q.answer : null, key: keyText(q), why: q.explanation || "" };
+  if (!(await tutorOn(sql, env, kid))) return json(result);
+  const childAnswer = (q.type === "mcq" ? (q.options[Number(b?.choice)] ?? "Tak tahu") : text).slice(0, 1000);
+  const token = await sign({ t: "ask", kid: kid.id, q: q.id, a: childAnswer, exp: Date.now() + 3600_000 }, env.SESSION_SECRET);
+  // Written answers get comments straight away; if the AI is unavailable the answer is still accepted.
+  const marked = q.type === "write_sentence" && text ? await tutorTurn(env, sql, kid, q, "mark", text, childAnswer) : null;
+  return json({ ...result, tutor: { token, comment: marked && "reply" in marked ? marked : null } });
+}
+
+// ================================================================ AI tutor
+
+async function tutorOn(sql: Sql, env: Env, kid: Row): Promise<boolean> {
+  if (!env.ANTHROPIC_API_KEY) return false;
+  const f = (await sql`SELECT tutor_on FROM families WHERE id = ${kid.family_id}`) as Row[];
+  return !!f[0]?.tutor_on;
+}
+
+const exerciseOf = (q: FullQ, childAnswer: string): Exercise =>
+  ({ stem: q.stem, passage: q.passage, options: q.type === "mcq" ? q.options : [], correct: keyText(q), why: q.explanation || "", childAnswer });
+
+async function subjectLanguage(sql: Sql, questionId: number): Promise<string> {
+  const r = (await sql`SELECT s.language FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = ${questionId}`) as Row[];
+  return r[0]?.language || "ms";
+}
+
+/** One AI reply: reserve a slot in today's limit, call the model, store the exchange for the parent. */
+async function tutorTurn(env: Env, sql: Sql, kid: Row, q: FullQ, kind: "ask" | "mark", message: string, childAnswer: string):
+  Promise<{ id: number; reply: string; left: number } | { error: "limit" | "unavailable" }> {
+  const history = kind === "ask"
+    ? ((await sql`SELECT kid_text AS kid, reply FROM (SELECT id, kid_text, reply FROM tutor_messages WHERE kid_id = ${kid.id} AND family_id = ${kid.family_id}
+        AND question_id = ${q.id} AND kind = 'ask' AND reply IS NOT NULL AND created_at > now() - interval '1 hour' ORDER BY id DESC LIMIT 4) h ORDER BY id`) as unknown as Turn[])
+    : [];
+  const id = ((await sql`INSERT INTO tutor_messages (family_id, kid_id, question_id, kind, kid_text)
+    VALUES (${kid.family_id}, ${kid.id}, ${q.id}, ${kind}, ${message}) RETURNING id`) as Row[])[0].id as number;
+  // Counting rows up to our own id keeps parallel requests under the limit.
+  const used = ((await sql`SELECT count(*)::int AS n FROM tutor_messages WHERE kid_id = ${kid.id} AND id <= ${id}
+    AND (created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`) as Row[])[0].n as number;
+  const drop = () => sql`DELETE FROM tutor_messages WHERE id = ${id} AND kid_id = ${kid.id}`;
+  if (used > DAILY_LIMIT) { await drop(); return { error: "limit" }; }
+  try {
+    const r = await callTutor(env.ANTHROPIC_API_KEY!, { language: await subjectLanguage(sql, q.id), year: kid.year, task: kind,
+      exercise: exerciseOf(q, childAnswer), history, message });
+    await sql`UPDATE tutor_messages SET reply = ${r.reply}, flagged = ${r.concern}, flag_note = ${r.concern ? "AI flagged a concern" : null},
+      input_tokens = ${r.inputTokens}, output_tokens = ${r.outputTokens} WHERE id = ${id}`;
+    return { id, reply: r.reply, left: DAILY_LIMIT - used };
+  } catch (e) {
+    console.error("tutor:", e instanceof Error ? e.message : e);
+    await drop(); // a failed call does not use up the day's limit
+    return { error: "unavailable" };
+  }
+}
+
+async function tutorAsk(req: Request, env: Env, sql: Sql, kid: Row): Promise<Response> {
+  if (!(await tutorOn(sql, env, kid))) return json({ error: "off" }, 403);
+  const b = await body<{ token?: string; message?: string }>(req);
+  const t = await verify(String(b?.token || ""), "ask", env.SESSION_SECRET);
+  const message = String(b?.message || "").trim().slice(0, MAX_ASK);
+  if (!t || t.kid !== kid.id || !message) return json({ error: "bad" }, 400);
+  const q = await visibleQuestion(sql, kid, t.q);
+  if (!q) return json({ error: "bad" }, 400);
+  const r = await tutorTurn(env, sql, kid, q, "ask", message, t.a);
+  return "error" in r ? json(r, r.error === "limit" ? 429 : 502) : json(r);
+}
+
+async function tutorReport(req: Request, sql: Sql, kid: Row): Promise<Response> {
+  const b = await body<{ id?: number }>(req);
+  await sql`UPDATE tutor_messages SET flagged = true, flag_note = 'kid reported this reply'
+    WHERE id = ${Number(b?.id) || 0} AND kid_id = ${kid.id} AND family_id = ${kid.family_id}`;
+  return json({ ok: true });
 }
 
 async function flag(req: Request, sql: Sql, kid: Row): Promise<Response> {
@@ -500,6 +600,12 @@ async function submit(req: Request, sql: Sql, kid: Row): Promise<Response> {
       ${rows.map((r) => r.q.id)}::int[], ${rows.map((r) => r.q.topic_id)}::int[], ${rows.map((r) => r.q.skill)}::text[],
       ${rows.map((r) => r.q.level)}::int[], ${rows.map((r) => r.choice)}::int[], ${rows.map((r) => r.text)}::text[],
       ${rows.map((r) => r.correct)}::bool[])`;
+
+  // Keep the AI's comment with the written answer it was about, so it shows on the home screen and in the report.
+  await sql`UPDATE answers a SET feedback = (SELECT m.reply FROM tutor_messages m WHERE m.kid_id = ${kid.id} AND m.question_id = a.question_id
+      AND m.kind = 'mark' AND m.reply IS NOT NULL AND m.kid_text = btrim(a.text_answer, ${" \n\r\t"}) AND m.created_at > now() - interval '2 hours'
+      ORDER BY m.id DESC LIMIT 1)
+    WHERE a.attempt_id = ${att[0].id} AND a.text_answer IS NOT NULL AND a.feedback IS NULL`;
 
   const changes = await updateProgress(sql, kid, [...new Set(rows.map((r) => r.q.topic_id))], subject);
   await quarantine(sql, rows.map((r) => r.q.id));
@@ -564,10 +670,10 @@ async function quarantine(sql: Sql, qids: number[]) {
 
 // ================================================================ parent pages
 
-async function parentDashboard(sql: Sql, pt: ParentTok): Promise<Response> {
+async function parentDashboard(sql: Sql, env: Env, pt: ParentTok): Promise<Response> {
   const fam = pt.fam;
-  const [famRow, kids, stats, parents, live, flagged, connector] = await Promise.all([
-    sql`SELECT name FROM families WHERE id = ${fam}`,
+  const [famRow, kids, stats, parents, live, flagged, connector, chats] = await Promise.all([
+    sql`SELECT name, tutor_on FROM families WHERE id = ${fam}`,
     sql`SELECT id, name, year, avatar FROM kids WHERE family_id = ${fam} AND NOT archived ORDER BY created_at`,
     sql`SELECT kid_id, taken_at, score, total, kind FROM attempts WHERE family_id = ${fam} ORDER BY taken_at`,
     sql`SELECT email, name FROM parents WHERE family_id = ${fam} ORDER BY created_at`,
@@ -575,6 +681,10 @@ async function parentDashboard(sql: Sql, pt: ParentTok): Promise<Response> {
         FROM questions q WHERE q.status = 'approved' AND (q.family_id IS NULL OR q.family_id = ${fam}) ORDER BY q.id`,
     sql`SELECT id, skill, stem, flag_note FROM questions WHERE status = 'flagged' AND (family_id IS NULL OR family_id = ${fam}) ORDER BY id DESC LIMIT 20`,
     sql`SELECT created_at, last_used_at FROM mcp_tokens WHERE family_id = ${fam}`,
+    sql`SELECT k.name AS kid, q.stem, m.kind, m.kid_text, m.reply, m.flagged, m.flag_note, m.created_at,
+          (coalesce(m.input_tokens, 0) + coalesce(m.output_tokens, 0)) AS tokens
+        FROM tutor_messages m JOIN kids k ON k.id = m.kid_id JOIN questions q ON q.id = m.question_id
+        WHERE m.family_id = ${fam} ORDER BY m.flagged DESC, m.id DESC LIMIT 40`,
   ]) as any[][];
   const week = isoWeek(Date.now());
   const sample = sampleFor(live, fam + week, 5).map((q) => ({ ...q, key: keyText({ ...q, options: q.options ?? [], accepted: q.accepted ?? [] } as Q) }));
@@ -590,7 +700,8 @@ async function parentDashboard(sql: Sql, pt: ParentTok): Promise<Response> {
       streak: streakOf(days, todayKL()),
     };
   });
-  return html(parentDashboardHtml({ family: famRow[0]?.name || "Family", email: pt.email, kids: cards, parents, sample, week, flagged, avatars: AVATARS, connector: connector[0] || null }));
+  return html(parentDashboardHtml({ family: famRow[0]?.name || "Family", email: pt.email, kids: cards, parents, sample, week, flagged, avatars: AVATARS, connector: connector[0] || null,
+    tutor: { hasKey: !!env.ANTHROPIC_API_KEY, on: !!famRow[0]?.tutor_on, limit: DAILY_LIMIT, chats: chats as any } }));
 }
 
 async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response> {
@@ -634,7 +745,7 @@ async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response>
 
 // ================================================================ learning library
 
-const MAX_PHOTOS = 6;
+const MAX_PHOTOS = 20; // photos or rendered PDF pages per material
 const MAX_PHOTO_B64 = 1_500_000;
 
 async function addMaterial(req: Request, sql: Sql, fam: string): Promise<Response> {
@@ -645,10 +756,10 @@ async function addMaterial(req: Request, sql: Sql, fam: string): Promise<Respons
   const files = Array.isArray(b?.files) ? b!.files! : [];
   if (!title || !Number.isInteger(year) || year < 1 || year > 6) return json({ error: "Title and Tahun are required." }, 400);
   if (!notes && !files.length) return json({ error: "Add some notes or at least one photo." }, 400);
-  if (files.length > MAX_PHOTOS) return json({ error: `At most ${MAX_PHOTOS} photos at a time.` }, 400);
+  if (files.length > MAX_PHOTOS) return json({ error: `At most ${MAX_PHOTOS} photos or pages per material.` }, 400);
   const ok = files.every((f) => /^image\/(jpeg|png|webp)$/.test(String(f?.mime)) && typeof f.data === "string"
     && f.data.length > 0 && f.data.length <= MAX_PHOTO_B64 && /^[A-Za-z0-9+/]+={0,2}$/.test(f.data));
-  if (!ok) return json({ error: "A photo is too large or not an image." }, 400);
+  if (!ok) return json({ error: "A photo or page is too large or not an image." }, 400);
   const subject = ((await sql`SELECT id FROM subjects WHERE id = ${String(b?.subject || "")}`) as Row[])[0]?.id;
   if (!subject) return json({ error: "Unknown subject." }, 400);
   const id = ((await sql`INSERT INTO materials (family_id, subject_id, year, title, kind, body)

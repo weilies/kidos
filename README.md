@@ -1,7 +1,7 @@
 # Kidos – family learning system (v2, Phase 1)
 
 Cloudflare Worker + Neon Postgres. Parents sign in with Google; kids sign in with first name + PIN on any device.
-Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAUDE_JOBS.md`); the app never calls an LLM.
+Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAUDE_JOBS.md`); the app calls an LLM only for the optional kid tutor.
 
 ## Routes
 - `/` – kid: first name (remembered on the device) → PIN pad → home (topics, rungs, streak) → practice (immediate feedback, 🚩 report) / monthly assessment.
@@ -29,7 +29,7 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - **Assessment**: every ≥21 days. Uses the newest untaken `assessment_sets` row (Claude, Job D) or builds a fixed 20-question stratified set.
 
 ## Missions, library and the Claude connector
-1. Parent adds material on `/parent/library` (pick subject and Tahun; paste text and/or up to 6 photos).
+1. Parent adds material on `/parent/library` (pick subject and Tahun; paste text and/or add photos or a PDF, up to 20 pages per material; PDF pages are turned into images and text in the browser with pdf.js).
 2. Parent presses **Create link** under "Connect your Claude" on `/parent`, adds it in claude.ai (Settings → Connectors → custom connector) and says "Check Kidos and turn my new materials into missions".
 3. Claude reads the material and saves a lesson plus questions. The kid sees it under **Misi**, always unlocked. Starter missions ship in `seed.sql` (`scripts/missions.ts`).
 
@@ -39,12 +39,18 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - Assessments and "Latihan hari ini" use the topic ladder, not missions (a subject with only missions is assessed on those).
 - **Voice on Android**: uses the phone's text-to-speech. If silent: Android Settings → Text-to-speech → Google engine → Install voice data → Bahasa Melayu; open the site in Chrome.
 
+## Kidos AI tutor (optional)
+- Needs the `ANTHROPIC_API_KEY` secret (console key, billed per token, separate from a claude.ai plan; set a monthly spend limit). Then switch it on at `/parent`; use **Test reply** to judge it first.
+- After a practice answer the kid can ask why, ask for a translation or another example; written answers get an immediate comment, which is kept as feedback. Never in assessments.
+- Model `claude-haiku-5-5`, effort medium, 30 replies per kid per day.
+- Safeguards (see Anthropic's guidelines for organizations serving minors): parent opt-in, AI disclosure, lesson-only system prompt, answered-first token, concern flag and kid report button, all conversations on `/parent`, no names sent, `/privacy` note.
+
 ## Setup (browser only)
 1. **Cloudflare**: Workers & Pages → Import repository `weilies/kidos`, deploy command `npx wrangler deploy`. Pushes to `main` redeploy.
 2. **Google Cloud**: OAuth client (Web application), Authorized JavaScript origin = the Worker URL (+ `http://localhost:8787` for dev).
    The live client is `Kidos` in the shared project `next-novas` (In production, so no test users). A new Testing-mode project would need every parent Gmail as a test user. No client secret needed.
 3. **Worker secrets** (Settings → Variables and Secrets, type Secret):
-   `DATABASE_URL` (pooled Neon string), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS` (comma-separated), `SESSION_SECRET` (random, ≥32 chars).
+   `DATABASE_URL` (pooled Neon string), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS` (comma-separated), `SESSION_SECRET` (random, ≥32 chars). Optional: `ANTHROPIC_API_KEY`.
    v1's `KID_EMAIL`/`PARENT_EMAIL` are no longer used and can be deleted.
 4. **Database** (applied by Claude Code via the Neon MCP, project `kidos`): `migrations/001_drop_v1.sql` (one-off, done 2026-11-29), `schema.sql`, `seed.sql`.
    Regenerate the seed with `npm run seed` (source: `scripts/v1-questions.ts`, v1 levels 1/2/3 → rungs 2/3/4).

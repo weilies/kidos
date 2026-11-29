@@ -43,7 +43,7 @@ const str = { type: "string" };
 
 export const TOOLS = [
   { name: "kidos_overview", description: "Kids, subjects, topics with question counts, and materials waiting to be processed. Start here.", inputSchema: obj() },
-  { name: "get_material", description: "Read one study material the parent added. Without page: notes and photo count, plus photo 1. page=N returns photo N.", inputSchema: obj({ material_id: int, page: int }, ["material_id"]) },
+  { name: "get_material", description: "Read one study material the parent added (photos, or pages of a PDF). Without page: notes (including any PDF text) and page count, plus page 1. page=N returns page N. Read every page.", inputSchema: obj({ material_id: int, page: int }, ["material_id"]) },
   { name: "create_mission", description: "Create a new mission (topic + lesson + questions) the kid can play immediately. All questions are validated; if any is invalid nothing is saved. " + INSTRUCTIONS,
     inputSchema: obj({ subject: { ...str, description: "subject id from kidos_overview" }, year: { ...int, description: "Tahun 1-6" }, title: str, skill: { ...str, description: "short skill name" },
       lesson: str, worked_examples: { type: "array", items: str }, questions: { type: "array", items: questionSchema, minItems: 4, maxItems: 20 }, material_id: int },

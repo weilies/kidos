@@ -22,10 +22,14 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 - DB: `topics.family_id`, `materials.body/status`, `material_files`, `mcp_tokens`; 5 more subjects; 3 starter missions (21 questions, all four types, incl. a reading passage with written answers; the kid report lists written answers).
 - Tested locally on in-memory Postgres, including the official MCP client. Not yet tested: a real claude.ai connector, an Android phone.
 
+## Added 2026-11-29: AI tutor and PDF upload
+- `src/tutor.ts`, `/api/tutor/ask|report`, `/api/parent/tutor[/test]`, dashboard section; DB `families.tutor_on`, `tutor_messages`. Tested with a mock AI only.
+- Library accepts PDF (pdf.js 4.10.38 from cdnjs, `isEvalSupported:false`), optional page range, 20 pages per material.
+
 ## Open
 1. Owner manual checklist below (not yet passed).
-2. Not built (Phase 2): Tahun 3 diagnostic/placement questions, `/parent/review` approve/edit, `claude_requests` UI, weekly insights, PDF upload.
-3. Talking tutor (kid asks why in Malay): voice API dropped by the owner; chat tutor not decided. The kid is not to use the parent's login, and a child's own claude.ai account is not an option (18+), so no kid-facing connector was built.
+2. Not built (Phase 2): Tahun 3 diagnostic/placement questions, `/parent/review` approve/edit, `claude_requests` UI, weekly insights.
+3. AI tutor built, waiting for the owner to add `ANTHROPIC_API_KEY`, test replies and switch it on. Malay quality of Haiku not yet judged. Anthropic's guidance also expects privacy-law compliance to be stated; `/privacy` describes data handling but makes no compliance claim, and Anthropic's child-safety system prompt (if offered) is not included.
 4. Noticed, not changed: assessment answers count toward topic rungs, so the first practice afterwards can show "turun Tangga" messages for locked topics.
 
 ## Manual checklist (owner)

@@ -17,7 +17,7 @@ export function libraryHtml(d: LibraryData): string {
   const link = (subject: string, year: number) => `/parent/library?subject=${encodeURIComponent(subject)}&year=${year}`;
   const subjectName = d.subjects.find((s) => s.id === d.subject)?.name || d.subject;
   const materials = d.materials.map((m) => `<div class="box"><b>${esc(m.title)}</b> · ${m.status === "done" ? "✅ processed" : "⏳ waiting for Claude"}
-<br><small>${m.photos} photo(s)${m.body ? " · notes: " + esc(m.body.slice(0, 120)) + (m.body.length > 120 ? "…" : "") : ""}</small>
+<br><small>${m.photos} page(s)${m.body ? " · notes: " + esc(m.body.slice(0, 120)) + (m.body.length > 120 ? "…" : "") : ""}</small>
 ${m.summary ? `<br><small>Claude: ${esc(m.summary)}</small>` : ""}<br><button data-post="/api/parent/materials/${m.id}/delete">Delete material</button></div>`).join("");
   const topics = d.topics.filter((t) => t.questions.length).map((t) => `<details class="box"><summary><b>${t.mission ? "🎯" : "🪜"} ${esc(t.title)}</b> · ${t.questions.length} questions</summary>
 <table><tr><th>#</th><th>Question</th><th>Key</th></tr>${t.questions.map((q) => `<tr><td>#${q.id}<br><small>rung ${q.level} · ${esc(q.type)}${q.status === "flagged" ? " · 🚩" : ""}</small></td>
@@ -28,24 +28,52 @@ ${m.summary ? `<br><small>Claude: ${esc(m.summary)}</small>` : ""}<br><button da
 <h3>Add material · ${esc(subjectName)} · Tahun ${d.year}</h3>
 <form id="mat" class="box"><input id="title" placeholder="Title, e.g. Unit 5 Kata Ganda" maxlength="120" required>
 <textarea id="notes" rows="4" maxlength="20000" placeholder="Paste text, or say what he finds hard (optional)"></textarea>
-<label>Photos of book pages (up to 6)<br><input id="photos" type="file" accept="image/*" multiple></label>
+<label>Photos or PDF of book pages (up to 20 pages per material)<br><input id="photos" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
+<label>PDF pages to take (optional, e.g. 12-20)<br><input id="range" inputmode="numeric" placeholder="all" size="10"></label>
 <button>Save material</button> <span class="err" id="me"></span></form>
 <p><small>Then ask your own Claude (see "Connect your Claude" on the family page): <i>"Check Kidos and turn my new materials into missions."</i> Nothing is analysed until you do.</small></p>
 <h3>Materials</h3>${materials || "<p>None yet.</p>"}
 <h3>Missions and topics</h3>${topics || "<p>No questions for this subject and Tahun yet.</p>"}
 ${POST_JS}<script>
+const MAX=20,PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
+const jpeg=(c)=>({mime:'image/jpeg',data:c.toDataURL('image/jpeg',0.72).split(',')[1]});
+function canvas(w,h){const c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);return [c,g]}
 async function shrink(file){
   const img=await createImageBitmap(file,{imageOrientation:'from-image'});
-  const s=Math.min(1,1400/Math.max(img.width,img.height)),c=document.createElement('canvas');
-  c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-  return {mime:'image/jpeg',data:c.toDataURL('image/jpeg',0.72).split(',')[1]};
+  const s=Math.min(1,1400/Math.max(img.width,img.height)),[c,g]=canvas(img.width*s,img.height*s);
+  g.drawImage(img,0,0,c.width,c.height);return jpeg(c);
+}
+// PDFs are turned into page images (plus their text) in this browser, so Claude can read scanned and typed books alike.
+async function pdfPages(file,range,room,status){
+  const lib=await import(PDFJS+'pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.mjs';
+  const doc=await lib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+  let from=1,to=doc.numPages;
+  if(range){const m=/^\\s*(\\d+)\\s*(?:-\\s*(\\d+))?\\s*$/.exec(range);if(!m)throw new Error('Write pages like 12-20.');from=Number(m[1]);to=Number(m[2]||m[1])}
+  if(from<1||to>doc.numPages||from>to)throw new Error(file.name+' has '+doc.numPages+' pages.');
+  if(to-from+1>room)throw new Error(file.name+': '+(to-from+1)+' pages chosen, only '+room+' fit. Use the pages box (e.g. 1-'+room+') and save the rest as another material.');
+  const images=[];let text='';
+  for(let n=from;n<=to;n++){status('Reading page '+n+' of '+file.name+'…');
+    const page=await doc.getPage(n),base=page.getViewport({scale:1}),v=page.getViewport({scale:Math.min(2.5,1400/Math.max(base.width,base.height))}),[c,g]=canvas(v.width,v.height);
+    // intent 'print' keeps rendering even if the tab is in the background
+    await page.render({canvasContext:g,viewport:v,intent:'print'}).promise;
+    images.push(jpeg(c));
+    const t=(await page.getTextContent()).items.map(x=>x.str).join(' ').replace(/\\s+/g,' ').trim();if(t)text+='\\n[page '+n+'] '+t}
+  await doc.destroy();return {images,text};
 }
 document.getElementById('mat').onsubmit=async e=>{
   e.preventDefault();const E=document.getElementById('me'),B=e.target.querySelector('button'),files=[...document.getElementById('photos').files];
-  if(files.length>6){E.textContent='At most 6 photos at a time.';return}
-  B.disabled=true;E.textContent='Saving…';
-  try{const out=[];for(const f of files){try{out.push(await shrink(f))}catch(x){throw new Error('Could not read '+f.name+'. Use a JPG or PNG photo.')}}
-    await post('/api/parent/materials',{subject:${JSON.stringify(d.subject).replace(/</g, "\\u003c")},year:${Number(d.year)},title:document.getElementById('title').value,body:document.getElementById('notes').value,files:out});
+  B.disabled=true;E.textContent='Preparing…';
+  try{const out=[];let notes=document.getElementById('notes').value;
+    for(const f of files){
+      if(out.length>=MAX)throw new Error('At most '+MAX+' pages per material.');
+      if(f.type==='application/pdf'||/\\.pdf$/i.test(f.name)){let r;
+        try{r=await pdfPages(f,document.getElementById('range').value,MAX-out.length,t=>E.textContent=t)}
+        catch(x){throw new Error(x.name==='PasswordException'?f.name+' is password protected.':x.name==='InvalidPDFException'?f.name+' is not a readable PDF.':x.message)}
+        out.push(...r.images);if(r.text)notes+='\\n\\nText from '+f.name+':'+r.text}
+      else{try{out.push(await shrink(f))}catch(x){throw new Error('Could not read '+f.name+'. Use JPG, PNG or PDF.')}}
+    }
+    E.textContent='Saving…';
+    await post('/api/parent/materials',{subject:${JSON.stringify(d.subject).replace(/</g, "\\u003c")},year:${Number(d.year)},title:document.getElementById('title').value,body:notes.slice(0,20000),files:out});
     location.reload()}
   catch(x){E.textContent=x.message;B.disabled=false}
 };

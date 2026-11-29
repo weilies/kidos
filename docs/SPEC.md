@@ -102,7 +102,9 @@ per-kid adaptive practice from DB; parent dashboard + per-kid report (port of v1
 
 ## 9. Decisions of 2026-11-29 (override earlier sections where they conflict)
 **Library, missions and MCP.** The parent may upload text and photos in the web app (replaces "Uploads" in §2), split by subject and Tahun.
-The Worker serves a remote MCP server so the parent's own Claude can read them and publish **missions** (topics with `source` `mission`/`material`, always open, outside the ladder). The app still never calls an LLM. No voice API: the browser's text-to-speech only.
+The Worker serves a remote MCP server so the parent's own Claude can read them and publish **missions** (topics with `source` `mission`/`material`, always open, outside the ladder). Uploads may be photos or PDF. No voice API: the browser's text-to-speech only.
+
+**AI tutor (overrides "No Claude API" at the top and in §1-§2).** Optional kid tutor on `claude-haiku-5-5`: explain, translate, comment on written answers, practice only. Off until the parent switches it on; safeguards as in `CLAUDE.md` rule 6. Content generation and analysis remain parent-Claude jobs.
 
 **Scope.** Kid 1 only for Phases 1-2 (schema stays multi-kid; kid 2 is added later). Books are scanned later by the parent (Job A).
 `ALLOWED_PARENT_EMAILS` is set as a Cloudflare secret (the owner's Gmail); do not commit it.
