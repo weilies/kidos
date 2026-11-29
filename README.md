@@ -12,7 +12,7 @@ Cloudflare Worker + Neon Postgres. Kid and parent sign in with Google.
 1. **Cloudflare dashboard:** Workers & Pages → Create → Import a repository → `weilies/kidos`, deploy command `npx wrangler deploy`. Note the `https://kidos.<subdomain>.workers.dev` URL. Every push to `main` redeploys automatically.
 2. **Google Cloud console:** create the OAuth Web client with that URL as Authorized JavaScript origin (steps below) → copy the Client ID.
 3. **Cloudflare → the Worker → Settings → Variables and Secrets** (type Secret): `DATABASE_URL` (pooled Neon string from Vercel → Storage → kidos), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET` (random 32+ chars). Redeploy.
-4. **Database:** Claude Code writes `schema.sql`/`seed.sql`; the owner's Claude chat applies them to Neon via MCP.
+4. **Database:** Claude Code writes `schema.sql`/`seed.sql` and applies them to Neon with the Neon MCP (the owner's Claude chat can also do it).
 (v1 used `KID_EMAIL`/`PARENT_EMAIL`; v2 replaces them with `ALLOWED_PARENT_EMAILS`. The v1 section below is outdated.)
 
 ## One-time setup, v1 (order matters)
