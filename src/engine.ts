@@ -101,6 +101,13 @@ export function pickSession({ bank, plan, last, now, size = 10, rng = Math.rando
   return shuffle(picked);
 }
 
+/** One mission (topic): unseen and previously wrong questions first, then easiest first, with the written ones last. */
+export function pickMission<T extends Q>(bank: T[], last: Map<number, LastSeen>, size = 10, rng: () => number = Math.random): T[] {
+  const need = (q: T) => { const l = last.get(q.id); return !l ? 0 : l.correct === false ? 1 : 2; };
+  return bank.map((q) => ({ q, k: need(q) + rng() * 0.5 })).sort((a, b) => a.k - b.k).slice(0, size).map((x) => x.q)
+    .sort((a, b) => Number(a.type === "write_sentence") - Number(b.type === "write_sentence") || a.level - b.level);
+}
+
 /** answers: most recent first, on this rung. Up at >=80% of last 10, down at <=40% (needs >=5 answers). */
 export function nextRung(cur: number, recent: boolean[]): number {
   const w = recent.slice(0, 10);

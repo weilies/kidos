@@ -1,6 +1,7 @@
 # Claude jobs (run in the parent's Claude Pro chat or Claude Code – no API)
 
-Claude has the Neon MCP. Project: **kidos** (id `red-fog-08206612`, database `neondb`, region ap-southeast-1).
+Prefer the **Kidos connector** (`/mcp/<token>`, tools `kidos_overview`, `get_material`, `create_mission`, …) for jobs A, B and E: it validates questions and is limited to the family. Materials the parent adds on `/parent/library` appear there.
+Claude also has the Neon MCP for anything the connector cannot do. Project: **kidos** (id `red-fog-08206612`, database `neondb`, region ap-southeast-1).
 Always pass `project_id`. Never `DROP`/`DELETE`/`TRUNCATE` without asking the parent first. Scope every query by `family_id`/`kid_id`.
 Start every job with: `SELECT id, name, year FROM kids WHERE archived = false;` and `SELECT * FROM claude_requests WHERE status='pending';`
 

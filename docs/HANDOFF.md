@@ -17,10 +17,15 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 - Worker secrets set: `DATABASE_URL` (pooled), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET`. No old `KID_EMAIL`/`PARENT_EMAIL` existed. Never print or commit values.
 - Verified: `/parent` shows the Google button; sign-in with an allow-listed account loads the dashboard with questions from the database.
 
+## Added 2026-11-29: library, missions, MCP
+- `/parent/library` (subject × Tahun, text + photo upload, delete material, view keys, retire own questions); `/mcp/<token>` connector (9 tools, tenant-scoped, no deletes); kid home has subject chips, 🎯 Misi, lesson read-aloud and a voice test.
+- DB: `topics.family_id`, `materials.body/status`, `material_files`, `mcp_tokens`; 5 more subjects; 3 starter missions (21 questions, all four types, incl. a reading passage with written answers; the kid report lists written answers).
+- Tested locally on in-memory Postgres, including the official MCP client. Not yet tested: a real claude.ai connector, an Android phone.
+
 ## Open
 1. Owner manual checklist below (not yet passed).
-2. Not built (needs Claude content jobs, Phase 2): Tahun 3 diagnostic/placement questions, `lessons` rows, output-type questions (`cloze_typed`/`order_words`/`write_sentence`; UI exists, no data), `/parent/review`, `claude_requests` UI, weekly insights.
-3. Talking tutor, asked for 2026-11-29, not built: after a wrong practice answer the kid asks why in Malay, asks for a word or sentence translation, and hears the reply. Needs an LLM API, which conflicts with `CLAUDE.md` rule 6 and `SPEC.md`; owner to decide. Free browser read-aloud is already in. `/parent` shows answer keys, so a kid's assistant must not use it.
+2. Not built (Phase 2): Tahun 3 diagnostic/placement questions, `/parent/review` approve/edit, `claude_requests` UI, weekly insights, PDF upload.
+3. Talking tutor (kid asks why in Malay): voice API dropped by the owner; chat tutor not decided. The kid is not to use the parent's login, and a child's own claude.ai account is not an option (18+), so no kid-facing connector was built.
 4. Noticed, not changed: assessment answers count toward topic rungs, so the first practice afterwards can show "turun Tangga" messages for locked topics.
 
 ## Manual checklist (owner)

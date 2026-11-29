@@ -1,5 +1,7 @@
 // Generates seed.sql from the v1 bank. Run: npx -y tsx scripts/gen-seed.ts > seed.sql
 import { QUESTIONS, SKILLS } from "./v1-questions";
+import { MISSIONS, SUBJECTS } from "./missions";
+import { cleanQuestion } from "../src/content";
 const lit = (v: unknown) => (v == null ? "NULL" : "'" + String(v).replace(/'/g, "''") + "'");
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
 const out: string[] = [
@@ -14,5 +16,21 @@ for (const q of QUESTIONS) {
 SELECT 'bm', t.id, ${lit(q.skill)}, 4, ${rung}, 'mcq', ${lit(q.q)}, ${lit(q.passage)}, ${lit(JSON.stringify(q.options))}::jsonb, ${q.answer}, ${lit(q.why)}, 'approved', 'seed', ${lit("v1:" + q.id)}, now()
 FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = ${lit("seed-" + slug(q.skill))}
 ON CONFLICT (seed_key) DO NOTHING;`);
+}
+for (const [id, name, lang] of SUBJECTS.slice(1))
+  out.push(`INSERT INTO subjects (id, name, language) VALUES (${lit(id)}, ${lit(name)}, ${lit(lang)}) ON CONFLICT DO NOTHING;`);
+for (const m of MISSIONS) {
+  const where = `FROM topics t WHERE t.subject_id = ${lit(m.subject)} AND t.year = ${m.year} AND t.code = ${lit(m.code)}`;
+  out.push(`INSERT INTO topics (subject_id, year, code, title, skill, sort, source) VALUES (${lit(m.subject)}, ${m.year}, ${lit(m.code)}, ${lit(m.title)}, ${lit(m.skill)}, 1000, 'mission') ON CONFLICT DO NOTHING;`);
+  out.push(`INSERT INTO lessons (topic_id, body_md, worked) SELECT t.id, ${lit(m.lesson)}, ${lit(JSON.stringify(m.worked))}::jsonb ${where} ON CONFLICT (topic_id) DO NOTHING;`);
+  m.questions.forEach((raw, i) => {
+    const c = cleanQuestion(raw);
+    if ("error" in c) throw new Error(`${m.key} question ${i + 1}: ${c.error}`);
+    const q = c.q;
+    out.push(`INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT ${lit(m.subject)}, t.id, ${lit(m.skill)}, ${m.year}, ${q.level}, ${lit(q.type)}, ${lit(q.stem)}, ${lit(q.passage)}, ${lit(q.hint)}, ${lit(JSON.stringify(q.options))}::jsonb, ${q.answer ?? "NULL"}, ${lit(JSON.stringify(q.accepted))}::jsonb, ${lit(q.explanation)}, 'approved', 'seed', ${lit(`${m.key}:${i + 1}`)}, now()
+${where}
+ON CONFLICT (seed_key) DO NOTHING;`);
+  });
 }
 console.log(out.join("\n"));

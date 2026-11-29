@@ -78,3 +78,15 @@ CREATE TABLE IF NOT EXISTS insights (
   created_at timestamptz NOT NULL DEFAULT now(), body_md text NOT NULL);
 -- 2026-11-29: when the current rung started (rung up/down uses answers since then)
 ALTER TABLE topic_progress ADD COLUMN IF NOT EXISTS rung_since timestamptz NOT NULL DEFAULT now();
+-- 2026-11-29: parent library, missions and the MCP connector (all additive)
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS family_id uuid NULL REFERENCES families(id);  -- null = shared
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS body text NOT NULL DEFAULT '';             -- parent's notes / pasted text
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'pending';    -- pending | done
+CREATE TABLE IF NOT EXISTS material_files (
+  id serial PRIMARY KEY, material_id int NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  family_id uuid NOT NULL REFERENCES families(id), mime text NOT NULL, data text NOT NULL,  -- base64, resized in the browser
+  created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS material_files_material_idx ON material_files(material_id);
+CREATE TABLE IF NOT EXISTS mcp_tokens (
+  family_id uuid PRIMARY KEY REFERENCES families(id), token_hash text NOT NULL UNIQUE,      -- SHA-256 of the URL secret
+  created_at timestamptz NOT NULL DEFAULT now(), last_used_at timestamptz NULL);

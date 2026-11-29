@@ -51,6 +51,10 @@ export async function readTok<K extends Kind>(req: Request, kind: K, secret: str
 export const emailList = (v?: string) => (v || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
 export const isAllowedParent = (email: string, allowed?: string) => emailList(allowed).includes(email.trim().toLowerCase());
 
+// ---------------------------------------------------------------- MCP connector token
+export const newToken = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
+export const hashToken = async (t: string) => b64u(await crypto.subtle.digest("SHA-256", enc.encode(t)));
+
 // ---------------------------------------------------------------- PIN
 export const PIN_RE = /^\d{4,6}$/;
 export const PBKDF2_ITER = 100_000; // Workers' WebCrypto caps PBKDF2 at 100k iterations

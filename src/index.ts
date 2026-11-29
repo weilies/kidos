@@ -1,13 +1,15 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import {
-  buildAssessment, grade, isMastered, isoWeek, keyText, nextRung, pickSession, planTopics, sampleFor, shouldQuarantine, streakOf,
+  buildAssessment, grade, isMastered, isoWeek, keyText, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, streakOf,
   type LastSeen, type Progress, type Q, type QType,
 } from "./engine";
 import {
-  clearCookie, hashPin, isAllowedParent, lockRemaining, normName, PIN_RE, readTok, setCookie, sign, verifyGoogle, verifyPin,
+  clearCookie, hashPin, hashToken, isAllowedParent, lockRemaining, newToken, normName, PIN_RE, readTok, setCookie, sign, verifyGoogle, verifyPin,
   type KidTok, type ParentTok,
 } from "./auth";
 import { kidAppHtml, parentDashboardHtml, parentLoginHtml, kidReportHtml, notFoundHtml } from "./pages";
+import { libraryHtml } from "./library";
+import { handleMcp } from "./mcp";
 
 export interface Env {
   DATABASE_URL: string;
@@ -53,6 +55,10 @@ async function route(req: Request, env: Env): Promise<Response> {
   const p = url.pathname;
   const m = req.method;
 
+  // The parent's own Claude. Token auth (no cookies), so it sits outside the browser CSRF guard.
+  const mcp = /^\/mcp\/([A-Za-z0-9_-]{40,100})$/.exec(p);
+  if (mcp) return handleMcp(req, neon(env.DATABASE_URL), mcp[1]);
+
   // JSON-only mutations from our own origin (CSRF guard)
   if (m === "POST") {
     if (!(req.headers.get("content-type") || "").startsWith("application/json")) return json({ error: "content_type" }, 415);
@@ -88,7 +94,8 @@ async function route(req: Request, env: Env): Promise<Response> {
     const kid = await kidRow(sql, kt);
     if (!kid) return json({ error: "auth" }, 401, { "set-cookie": clearCookie("kid") });
     if (m === "GET" && p === "/api/kid/home") return kidHome(sql, kid, subjectOf(url));
-    if (m === "GET" && p === "/api/kid/session") return kidSession(sql, kid, subjectOf(url), url.searchParams.get("kind") === "assessment");
+    if (m === "GET" && p === "/api/kid/session")
+      return kidSession(sql, kid, subjectOf(url), url.searchParams.get("kind") === "assessment", Number(url.searchParams.get("topic")) || 0);
     if (m === "POST" && p === "/api/check") return check(req, sql, kid);
     if (m === "POST" && p === "/api/kid/submit") return submit(req, sql, kid);
     if (m === "POST" && p === "/api/kid/flag") return flag(req, sql, kid);
@@ -170,6 +177,35 @@ async function parentRoutes(req: Request, env: Env, sql: Sql, pt: ParentTok, url
     const h = await hashPin(pin);
     await sql`UPDATE kids SET pin_salt = ${h.salt}, pin_hash = ${h.hash} WHERE id = ${kid.id} AND family_id = ${fam}`;
     await sql`DELETE FROM pin_failures WHERE kid_id = ${kid.id}`;
+    return json({ ok: true });
+  }
+
+  if (m === "GET" && p === "/parent/library") return library(sql, pt, url);
+
+  if (m === "POST" && p === "/api/parent/materials") return addMaterial(req, sql, fam);
+  mm = /^\/api\/parent\/materials\/(\d{1,9})\/delete$/.exec(p);
+  if (m === "POST" && mm) {
+    const id = Number(mm[1]);
+    const own = (await sql`SELECT 1 FROM materials WHERE id = ${id} AND family_id = ${fam}`) as Row[];
+    if (!own.length) return json({ error: "not_found" }, 404);
+    await sql`UPDATE questions SET material_id = NULL WHERE material_id = ${id} AND family_id = ${fam}`; // missions stay
+    await sql`DELETE FROM materials WHERE id = ${id} AND family_id = ${fam}`; // photos cascade
+    return json({ ok: true });
+  }
+  mm = /^\/api\/parent\/questions\/(\d{1,9})\/retire$/.exec(p);
+  if (m === "POST" && mm) {
+    const r = (await sql`UPDATE questions SET status = 'retired' WHERE id = ${Number(mm[1])} AND family_id = ${fam} RETURNING id`) as Row[];
+    return r.length ? json({ ok: true }) : json({ error: "not_found" }, 404);
+  }
+  if (m === "POST" && p === "/api/parent/connector") {
+    // Replaces any earlier link. Only the hash is stored, so the link is shown once.
+    const token = newToken();
+    await sql`INSERT INTO mcp_tokens (family_id, token_hash) VALUES (${fam}, ${await hashToken(token)})
+      ON CONFLICT (family_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now(), last_used_at = NULL`;
+    return json({ url: `${url.origin}/mcp/${token}` });
+  }
+  if (m === "POST" && p === "/api/parent/connector/revoke") {
+    await sql`DELETE FROM mcp_tokens WHERE family_id = ${fam}`;
     return json({ ok: true });
   }
 
@@ -260,14 +296,17 @@ async function bankFor(sql: Sql, kid: Row, subject: string): Promise<FullQ[]> {
   return rows.map((r) => ({ ...r, options: r.options ?? [], accepted: r.accepted ?? [] }) as FullQ);
 }
 
+/** Missions (Claude's or starter ones) are always open; the other topics form the locked ladder. */
+const isMission = (t: Row) => t.source === "mission" || t.source === "material";
+
 async function planFor(sql: Sql, kid: Row, bank: Q[]) {
   const ids = [...new Set(bank.map((q) => q.topic_id))];
-  if (!ids.length) return { plan: [] as Progress[], topics: [] as Row[] };
+  if (!ids.length) return { plan: [] as Progress[], topics: [] as Row[], missions: [] as Row[] };
   const [topics, prog] = await Promise.all([
-    sql`SELECT id, sort, title, skill, year FROM topics WHERE id = ANY(${ids}::int[]) ORDER BY year, sort, id`,
+    sql`SELECT id, sort, title, skill, year, source FROM topics WHERE id = ANY(${ids}::int[]) ORDER BY year, sort, id`,
     sql`SELECT topic_id, status, rung FROM topic_progress WHERE kid_id = ${kid.id}`,
   ]) as [Row[], Row[]];
-  const plan = planTopics(topics as any, prog as any);
+  const plan = planTopics(topics.filter((t) => !isMission(t)) as any, prog as any);
   const changed = plan.filter((p) => {
     const o = (prog as Row[]).find((x) => x.topic_id === p.topic_id);
     return !o || o.status !== p.status;
@@ -277,7 +316,7 @@ async function planFor(sql: Sql, kid: Row, bank: Q[]) {
       INSERT INTO topic_progress (kid_id, topic_id, status, rung)
       SELECT ${kid.id}::uuid, * FROM unnest(${changed.map((c) => c.topic_id)}::int[], ${changed.map((c) => c.status)}::text[], ${changed.map((c) => c.rung)}::int[])
       ON CONFLICT (kid_id, topic_id) DO UPDATE SET status = EXCLUDED.status, updated_at = now()`;
-  return { plan, topics };
+  return { plan, topics, missions: topics.filter(isMission) };
 }
 
 async function lastSeen(sql: Sql, kid: Row, subject: string) {
@@ -311,24 +350,40 @@ function publicQ(q: FullQ, rng = Math.random) {
   return { ...base, options: [] };
 }
 
-async function kidHome(sql: Sql, kid: Row, subject: string): Promise<Response> {
+/** Subjects that have something to practise for this kid. */
+async function kidSubjects(sql: Sql, kid: Row): Promise<Row[]> {
+  return (await sql`SELECT id, name, language FROM subjects WHERE id IN (
+      SELECT subject_id FROM questions WHERE status = 'approved' AND year IN (${kid.year}, ${kid.year - 1})
+        AND (family_id IS NULL OR family_id = ${kid.family_id}))
+    ORDER BY (id <> 'bm'), id`) as Row[];
+}
+
+async function kidHome(sql: Sql, kid: Row, wanted: string): Promise<Response> {
+  const subjects = await kidSubjects(sql, kid);
+  const current = subjects.find((x) => x.id === wanted) || subjects[0] || null;
+  const subject = (current?.id as string) || wanted;
   const bank = await bankFor(sql, kid, subject);
-  const [{ plan, topics }, days, asm, feedback, subj] = await Promise.all([
+  const [{ plan, topics, missions }, days, asm, last, feedback] = await Promise.all([
     planFor(sql, kid, bank),
     activeDays(sql, kid),
     lastAssessmentAt(sql, kid, subject),
+    lastSeen(sql, kid, subject),
     sql`SELECT q.stem, a.text_answer, a.feedback FROM answers a JOIN attempts t ON t.id = a.attempt_id JOIN questions q ON q.id = a.question_id
         WHERE t.kid_id = ${kid.id} AND t.family_id = ${kid.family_id} AND a.feedback IS NOT NULL AND t.taken_at > now() - interval '14 days'
         ORDER BY a.id DESC LIMIT 3`,
-    sql`SELECT id, name, language FROM subjects WHERE id = ${subject}`,
   ]);
   const tmap = new Map((topics as Row[]).map((t) => [t.id, t]));
   return json({
     kid: { name: kid.name, avatar: kid.avatar, year: kid.year },
-    subject: (subj as Row[])[0] || null,
+    subjects,
+    subject: current,
     streak: streakOf(days, todayKL()),
     topics: plan.map((p) => ({ title: tmap.get(p.topic_id)?.title, status: p.status, rung: p.rung })),
-    canAssess: !asm || Date.now() - asm > ASSESS_GAP_DAYS * DAY,
+    missions: [...missions].sort((a, b) => b.id - a.id).map((t) => {
+      const qs = bank.filter((q) => q.topic_id === t.id);
+      return { id: t.id, title: t.title, total: qs.length, done: qs.filter((q) => last.has(q.id)).length };
+    }),
+    canAssess: !!bank.length && (!asm || Date.now() - asm > ASSESS_GAP_DAYS * DAY),
     nextAssessDays: asm ? Math.max(0, Math.ceil((asm + ASSESS_GAP_DAYS * DAY - Date.now()) / DAY)) : 0,
     feedback,
   });
@@ -342,15 +397,18 @@ async function currentAssessment(sql: Sql, kid: Row, subject: string, bank: Full
     ORDER BY s.created_at DESC LIMIT 1`) as Row[];
   if (sets[0]) return { id: sets[0].id as number, ids: sets[0].question_ids as number[] };
   // No set from Claude yet: build one (fixed once created, so results stay comparable), avoiding the last 14 days.
-  const fresh = bank.filter((q) => { const l = last.get(q.id); return !l || Date.now() - l.at > 14 * DAY; });
-  const ids = buildAssessment(fresh.length >= 20 ? fresh : bank, 20);
+  const { plan } = await planFor(sql, kid, bank);
+  const ladder = new Set(plan.map((p) => p.topic_id));
+  const pool = ladder.size ? bank.filter((q) => ladder.has(q.topic_id)) : bank;
+  const fresh = pool.filter((q) => { const l = last.get(q.id); return !l || Date.now() - l.at > 14 * DAY; });
+  const ids = buildAssessment(fresh.length >= 20 ? fresh : pool, 20);
   if (!ids.length) return null;
   const r = (await sql`INSERT INTO assessment_sets (family_id, kid_id, subject_id, name, question_ids, status)
     VALUES (${kid.family_id}, ${kid.id}, ${subject}, ${"Auto " + todayKL()}, ${ids}::int[], 'approved') RETURNING id`) as Row[];
   return { id: r[0].id as number, ids };
 }
 
-async function kidSession(sql: Sql, kid: Row, subject: string, assessment: boolean): Promise<Response> {
+async function kidSession(sql: Sql, kid: Row, subject: string, assessment: boolean, topic: number): Promise<Response> {
   const bank = await bankFor(sql, kid, subject);
   const last = await lastSeen(sql, kid, subject);
   if (assessment) {
@@ -362,15 +420,18 @@ async function kidSession(sql: Sql, kid: Row, subject: string, assessment: boole
     const qs = set.ids.map((id) => by.get(id)).filter((q): q is FullQ => !!q); // drops anything quarantined since
     return json({ kind: "assessment", setId: set.id, questions: qs.map((q) => publicQ(q)) });
   }
-  const { plan } = await planFor(sql, kid, bank);
-  const qs = pickSession({ bank, plan, last, now: Date.now() }) as FullQ[];
-  const active = plan.find((p) => p.status === "active");
-  let lesson: Row | null = null;
-  if (active) {
-    const l = (await sql`SELECT body_md, examples, worked FROM lessons WHERE topic_id = ${active.topic_id}`) as Row[];
-    lesson = l[0] || null;
+  const lessonFor = async (id: number) =>
+    (((await sql`SELECT body_md, examples, worked FROM lessons WHERE topic_id = ${id}`) as Row[])[0] || null) as Row | null;
+  if (topic) {
+    const own = bank.filter((q) => q.topic_id === topic); // bank is already limited to what this kid may see
+    if (!own.length) return json({ error: "empty" }, 404);
+    return json({ kind: "practice", lesson: await lessonFor(topic), questions: pickMission(own, last).map((q) => publicQ(q)) });
   }
-  return json({ kind: "practice", lesson, questions: qs.map((q) => publicQ(q)) });
+  const { plan } = await planFor(sql, kid, bank);
+  const ladder = new Set(plan.map((p) => p.topic_id));
+  const qs = pickSession({ bank: bank.filter((q) => ladder.has(q.topic_id)), plan, last, now: Date.now() }) as FullQ[];
+  const active = plan.find((p) => p.status === "active");
+  return json({ kind: "practice", lesson: active ? await lessonFor(active.topic_id) : null, questions: qs.map((q) => publicQ(q)) });
 }
 
 async function visibleQuestion(sql: Sql, kid: Row, id: number): Promise<FullQ | null> {
@@ -423,7 +484,7 @@ async function submit(req: Request, sql: Sql, kid: Row): Promise<Response> {
   const rows = ids.map((id) => by.get(id)).filter((q): q is FullQ => !!q).map((q) => {
     const a = (b.answers![String(q.id)] || {}) as Ans;
     const choice = Number.isInteger(a.choice) && a.choice! >= 0 && a.choice! < q.options.length ? a.choice! : -1;
-    const text = typeof a.text === "string" ? a.text.slice(0, 500) : null;
+    const text = typeof a.text === "string" ? a.text.slice(0, 1000) : null;
     return { q, choice, text, correct: grade(q, { choice, text: text ?? "" }) };
   });
   if (!rows.length) return json({ error: "bad" }, 400);
@@ -505,7 +566,7 @@ async function quarantine(sql: Sql, qids: number[]) {
 
 async function parentDashboard(sql: Sql, pt: ParentTok): Promise<Response> {
   const fam = pt.fam;
-  const [famRow, kids, stats, parents, live, flagged] = await Promise.all([
+  const [famRow, kids, stats, parents, live, flagged, connector] = await Promise.all([
     sql`SELECT name FROM families WHERE id = ${fam}`,
     sql`SELECT id, name, year, avatar FROM kids WHERE family_id = ${fam} AND NOT archived ORDER BY created_at`,
     sql`SELECT kid_id, taken_at, score, total, kind FROM attempts WHERE family_id = ${fam} ORDER BY taken_at`,
@@ -513,6 +574,7 @@ async function parentDashboard(sql: Sql, pt: ParentTok): Promise<Response> {
     sql`SELECT q.id, q.skill, q.level, q.type, q.stem, q.options, q.answer, q.accepted, q.explanation
         FROM questions q WHERE q.status = 'approved' AND (q.family_id IS NULL OR q.family_id = ${fam}) ORDER BY q.id`,
     sql`SELECT id, skill, stem, flag_note FROM questions WHERE status = 'flagged' AND (family_id IS NULL OR family_id = ${fam}) ORDER BY id DESC LIMIT 20`,
+    sql`SELECT created_at, last_used_at FROM mcp_tokens WHERE family_id = ${fam}`,
   ]) as any[][];
   const week = isoWeek(Date.now());
   const sample = sampleFor(live, fam + week, 5).map((q) => ({ ...q, key: keyText({ ...q, options: q.options ?? [], accepted: q.accepted ?? [] } as Q) }));
@@ -528,11 +590,11 @@ async function parentDashboard(sql: Sql, pt: ParentTok): Promise<Response> {
       streak: streakOf(days, todayKL()),
     };
   });
-  return html(parentDashboardHtml({ family: famRow[0]?.name || "Family", email: pt.email, kids: cards, parents, sample, week, flagged, avatars: AVATARS }));
+  return html(parentDashboardHtml({ family: famRow[0]?.name || "Family", email: pt.email, kids: cards, parents, sample, week, flagged, avatars: AVATARS, connector: connector[0] || null }));
 }
 
 async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response> {
-  const [attempts, skills, levels, weak, days, topics] = await Promise.all([
+  const [attempts, skills, levels, weak, days, topics, subjects, written] = await Promise.all([
     sql`SELECT taken_at, kind, score, total, duration_sec FROM attempts
         WHERE kid_id = ${kid.id} AND family_id = ${kid.family_id} AND subject_id = ${subject} ORDER BY taken_at ASC LIMIT 500`,
     sql`SELECT skill,
@@ -550,7 +612,12 @@ async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response>
     activeDays(sql, kid),
     sql`SELECT t.title, tp.status, tp.rung FROM topic_progress tp JOIN topics t ON t.id = tp.topic_id
         WHERE tp.kid_id = ${kid.id} AND t.subject_id = ${subject} ORDER BY t.year, t.sort`,
-  ]) as [Row[], Row[], Row[], Row[], string[], Row[]];
+    sql`SELECT DISTINCT s.id, s.name FROM attempts a JOIN subjects s ON s.id = a.subject_id
+        WHERE a.kid_id = ${kid.id} AND a.family_id = ${kid.family_id} ORDER BY s.id`,
+    sql`SELECT q.stem, a.text_answer, a.feedback FROM answers a JOIN attempts t ON t.id = a.attempt_id JOIN questions q ON q.id = a.question_id
+        WHERE t.kid_id = ${kid.id} AND t.family_id = ${kid.family_id} AND t.subject_id = ${subject} AND q.type = 'write_sentence'
+          AND coalesce(a.text_answer, '') <> '' ORDER BY a.id DESC LIMIT 15`,
+  ]) as [Row[], Row[], Row[], Row[], string[], Row[], Row[], Row[]];
   return html(kidReportHtml({
     kid: { id: kid.id, name: kid.name, year: kid.year, avatar: kid.avatar },
     subject,
@@ -560,6 +627,63 @@ async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response>
     weak: weak.map((w) => ({ stem: w.stem, skill: w.skill, n: w.n, wrong: w.wrong, key: keyText({ ...w, options: w.options ?? [], accepted: w.accepted ?? [] } as Q) })),
     streak: streakOf(days, todayKL()),
     topics: topics as any,
+    subjects: subjects as any,
+    written: written as any,
+  }));
+}
+
+// ================================================================ learning library
+
+const MAX_PHOTOS = 6;
+const MAX_PHOTO_B64 = 1_500_000;
+
+async function addMaterial(req: Request, sql: Sql, fam: string): Promise<Response> {
+  const b = await body<{ subject?: string; year?: number; title?: string; body?: string; files?: { mime?: string; data?: string }[] }>(req);
+  const title = String(b?.title || "").trim().slice(0, 120);
+  const notes = String(b?.body || "").trim().slice(0, 20000);
+  const year = Number(b?.year);
+  const files = Array.isArray(b?.files) ? b!.files! : [];
+  if (!title || !Number.isInteger(year) || year < 1 || year > 6) return json({ error: "Title and Tahun are required." }, 400);
+  if (!notes && !files.length) return json({ error: "Add some notes or at least one photo." }, 400);
+  if (files.length > MAX_PHOTOS) return json({ error: `At most ${MAX_PHOTOS} photos at a time.` }, 400);
+  const ok = files.every((f) => /^image\/(jpeg|png|webp)$/.test(String(f?.mime)) && typeof f.data === "string"
+    && f.data.length > 0 && f.data.length <= MAX_PHOTO_B64 && /^[A-Za-z0-9+/]+={0,2}$/.test(f.data));
+  if (!ok) return json({ error: "A photo is too large or not an image." }, 400);
+  const subject = ((await sql`SELECT id FROM subjects WHERE id = ${String(b?.subject || "")}`) as Row[])[0]?.id;
+  if (!subject) return json({ error: "Unknown subject." }, 400);
+  const id = ((await sql`INSERT INTO materials (family_id, subject_id, year, title, kind, body)
+    VALUES (${fam}, ${subject}, ${year}, ${title}, 'upload', ${notes}) RETURNING id`) as Row[])[0].id as number;
+  for (const f of files) await sql`INSERT INTO material_files (material_id, family_id, mime, data) VALUES (${id}, ${fam}, ${f.mime}, ${f.data})`;
+  return json({ id });
+}
+
+async function library(sql: Sql, pt: ParentTok, url: URL): Promise<Response> {
+  const fam = pt.fam;
+  const [subjects, kids] = (await Promise.all([
+    sql`SELECT id, name FROM subjects ORDER BY (id <> 'bm'), id`,
+    sql`SELECT year FROM kids WHERE family_id = ${fam} AND NOT archived ORDER BY created_at LIMIT 1`,
+  ])) as Row[][];
+  const subject = subjects.some((x) => x.id === url.searchParams.get("subject")) ? url.searchParams.get("subject")! : "bm";
+  const asked = Number(url.searchParams.get("year"));
+  const year = Number.isInteger(asked) && asked >= 1 && asked <= 6 ? asked : Number(kids[0]?.year || 4);
+  const [materials, topics, questions] = (await Promise.all([
+    sql`SELECT m.id, m.title, m.status, m.summary, m.body, m.created_at, count(f.id)::int AS photos
+        FROM materials m LEFT JOIN material_files f ON f.material_id = m.id
+        WHERE m.family_id = ${fam} AND m.subject_id = ${subject} AND m.year = ${year} GROUP BY m.id ORDER BY m.id DESC LIMIT 50`,
+    sql`SELECT id, title, source FROM topics WHERE subject_id = ${subject} AND year = ${year} AND (family_id IS NULL OR family_id = ${fam}) ORDER BY sort, id`,
+    sql`SELECT id, topic_id, type, level, status, stem, options, answer, accepted, (family_id = ${fam}) AS yours FROM questions
+        WHERE subject_id = ${subject} AND year = ${year} AND status IN ('approved','flagged') AND (family_id IS NULL OR family_id = ${fam}) ORDER BY id`,
+  ])) as Row[][];
+  return html(libraryHtml({
+    subjects: subjects as any, subject, year,
+    materials: materials as any,
+    topics: topics.map((t) => ({
+      id: t.id, title: t.title, mission: isMission(t),
+      questions: questions.filter((q) => q.topic_id === t.id).map((q) => ({
+        id: q.id, type: q.type, level: q.level, status: q.status, stem: q.stem, yours: !!q.yours,
+        key: keyText({ ...q, options: q.options ?? [], accepted: q.accepted ?? [] } as unknown as Q),
+      })),
+    })),
   }));
 }
 

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { buildAssessment, grade, isMastered, isoWeek, nextRung, pickSession, planTopics, sampleFor, shouldQuarantine, streakOf, type Q } from "../src/engine";
+import { cleanQuestion } from "../src/content";
+import { MISSIONS } from "../scripts/missions";
+import { buildAssessment, grade, isMastered, isoWeek, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, streakOf, type Q } from "../src/engine";
 
 let seed = 42;
 const rng = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
@@ -106,4 +108,36 @@ t("streakOf", () => {
   assert.equal(streakOf(["2026-11-29", "2026-11-28", "2026-11-26"], "2026-11-29"), 2);
   assert.equal(streakOf(["2026-11-28", "2026-11-27"], "2026-11-29"), 2);
   assert.equal(streakOf(["2026-11-26"], "2026-11-29"), 0);
+});
+
+t("pickMission: unseen then wrong first, easy to hard, writing last", () => {
+  const bank = [mk(1, 1, 3), mk(2, 1, 1), mk(3, 1, 3, "write_sentence"), ...[...Array(12)].map((_, i) => mk(10 + i, 1, 2))];
+  const last = new Map([[2, { correct: true, at: 0 }]]);
+  const s = pickMission(bank, last, 10, rng);
+  assert.equal(s.length, 10);
+  assert.ok(!s.some((q) => q.id === 2), "already right comes after unseen");
+  const all = pickMission(bank.slice(0, 3), new Map(), 10, rng);
+  assert.deepEqual(all.map((q) => q.id), [2, 1, 3]);
+});
+
+t("cleanQuestion: accepts good questions, rejects bad keys", () => {
+  const base = { level: 2, explanation: "x" };
+  assert.ok("q" in cleanQuestion({ ...base, type: "mcq", stem: "a?", options: ["a", "b", "c", "d"], answer: 3 }));
+  assert.ok("error" in cleanQuestion({ ...base, type: "mcq", stem: "a?", options: ["a", "b", "c", "d"], answer: 4 }));
+  assert.ok("error" in cleanQuestion({ ...base, type: "mcq", stem: "a?", options: ["a", "a", "c", "d"], answer: 0 }));
+  assert.ok("error" in cleanQuestion({ ...base, type: "mcq", stem: "a?", options: ["a", "b", "c", "d"] }));
+  assert.ok("error" in cleanQuestion({ ...base, type: "cloze_typed", stem: "no blank", accepted: ["x"] }));
+  assert.ok("error" in cleanQuestion({ ...base, type: "order_words", stem: "s", options: ["Saya", "makan", "nasi"], accepted: ["Saya makan roti"] }));
+  assert.ok("q" in cleanQuestion({ ...base, type: "order_words", stem: "s", options: ["Saya", "makan", "nasi"], accepted: ["Saya makan nasi."] }));
+  assert.ok("error" in cleanQuestion({ ...base, type: "write_sentence", stem: "s", level: 5 }));
+  assert.ok("error" in cleanQuestion(null));
+});
+
+t("starter missions all pass validation and their first answer grades correct", () => {
+  for (const m of MISSIONS) for (const raw of m.questions) {
+    const c = cleanQuestion(raw);
+    assert.ok("q" in c, m.key + " " + raw.stem);
+    if (c.q.type === "mcq") assert.equal(grade(c.q, { choice: c.q.answer! }), true);
+    else if (c.q.type !== "write_sentence") assert.equal(grade(c.q, { text: c.q.accepted[0] }), true);
+  }
 });

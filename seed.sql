@@ -205,3 +205,123 @@ INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, pas
 SELECT 'bm', t.id, 'Kefahaman', 4, 4, 'mcq', 'Berapakah jumlah semua pokok yang ditanam?', 'Pada hujung minggu, Adam membantu ayahnya menanam pokok di kebun. Mereka menanam sepuluh batang pokok cili dan lima batang pokok terung. Adam menyiram pokok itu setiap pagi sebelum ke sekolah. Selepas dua bulan, pokok-pokok itu berbuah dan Adam sangat bangga.', '["lima belas","sepuluh","lima","dua puluh"]'::jsonb, 0, '10 pokok cili + 5 pokok terung = 15.', 'approved', 'seed', 'v1:r10', now()
 FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'seed-kefahaman'
 ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO subjects (id, name, language) VALUES ('english', 'English', 'en') ON CONFLICT DO NOTHING;
+INSERT INTO subjects (id, name, language) VALUES ('bc', 'Bahasa Cina', 'zh') ON CONFLICT DO NOTHING;
+INSERT INTO subjects (id, name, language) VALUES ('math', 'Matematik', 'zh') ON CONFLICT DO NOTHING;
+INSERT INTO subjects (id, name, language) VALUES ('sains', 'Sains', 'zh') ON CONFLICT DO NOTHING;
+INSERT INTO subjects (id, name, language) VALUES ('sejarah', 'Sejarah', 'zh') ON CONFLICT DO NOTHING;
+INSERT INTO topics (subject_id, year, code, title, skill, sort, source) VALUES ('bm', 4, 'mission-kirby-kata-hubung', 'Misi Kirby: Kata Hubung', 'Kata Hubung', 1000, 'mission') ON CONFLICT DO NOTHING;
+INSERT INTO lessons (topic_id, body_md, worked) SELECT t.id, 'Kata hubung menyambung dua idea.
+
+dan = tambah. Contoh: Kirby makan epal dan pisang.
+tetapi = berlawanan. Contoh: Kirby kecil tetapi berani.
+kerana = sebab. Contoh: Kirby gembira kerana dia menang.
+atau = pilihan. Contoh: Kamu mahu pedang atau perisai?', '["Kirby lapar ___ dia belum makan. Fikir: bahagian kedua memberi SEBAB. Jawapan: kerana."]'::jsonb FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung' ON CONFLICT (topic_id) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 1, 'mcq', 'Kirby lapar ___ dia belum makan.', NULL, 'Bahagian kedua memberi sebab.', '["dan","kerana","atau","tetapi"]'::jsonb, 1, '[]'::jsonb, '“kerana” memberi sebab (because).', 'approved', 'seed', 'm1:1', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 1, 'mcq', 'Waddle Dee membawa roti ___ susu untuk Kirby.', NULL, 'Dua benda dibawa bersama.', '["tetapi","kerana","dan","supaya"]'::jsonb, 2, '[]'::jsonb, '“dan” menambah satu lagi benda (and).', 'approved', 'seed', 'm1:2', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 2, 'mcq', 'Pedang Kirby kecil ___ sangat tajam.', NULL, NULL, '["atau","tetapi","kerana","supaya"]'::jsonb, 1, '[]'::jsonb, '“kecil” dan “tajam” dibandingkan secara berlawanan: tetapi (but).', 'approved', 'seed', 'm1:3', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 2, 'mcq', 'Kamu mahu jadi Kirby Pedang ___ Kirby Api? Pilih satu sahaja.', NULL, NULL, '["dan","atau","kerana","tetapi"]'::jsonb, 1, '[]'::jsonb, '“atau” untuk pilihan (or).', 'approved', 'seed', 'm1:4', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 2, 'cloze_typed', 'Kirby tidak takut ___ dia berani. (Pilih: kerana, tetapi, atau)', NULL, NULL, '[]'::jsonb, NULL, '["kerana"]'::jsonb, 'Dia berani ialah sebabnya: kerana.', 'approved', 'seed', 'm1:5', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 3, 'cloze_typed', 'King Dedede besar dan kuat, ___ Kirby tetap menang. (Pilih: tetapi, kerana, atau)', NULL, NULL, '[]'::jsonb, NULL, '["tetapi"]'::jsonb, 'Hasilnya berlawanan dengan jangkaan: tetapi.', 'approved', 'seed', 'm1:6', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 2, 'order_words', 'Susun perkataan menjadi ayat yang betul.', NULL, NULL, '["Kirby","gembira","kerana","dia","menang"]'::jsonb, NULL, '["Kirby gembira kerana dia menang","Dia gembira kerana Kirby menang","Kirby menang kerana dia gembira","Dia menang kerana Kirby gembira"]'::jsonb, 'Contoh: Kirby gembira kerana dia menang.', 'approved', 'seed', 'm1:7', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Hubung', 4, 3, 'write_sentence', 'Tulis satu ayat tentang Kirby menggunakan perkataan “kerana”.', NULL, NULL, '[]'::jsonb, NULL, '[]'::jsonb, 'Contoh: Kirby menyedut musuh kerana mahu menolong kawannya.', 'approved', 'seed', 'm1:8', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-kata-hubung'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO topics (subject_id, year, code, title, skill, sort, source) VALUES ('bm', 4, 'mission-terraria-kata-sendi', 'Misi Terraria: Kata Sendi Nama', 'Kata Sendi Nama', 1000, 'mission') ON CONFLICT DO NOTHING;
+INSERT INTO lessons (topic_id, body_md, worked) SELECT t.id, 'Kata sendi nama menunjukkan tempat, arah atau orang.
+
+di = berada di tempat itu. Contoh: Peti harta ada di dalam gua.
+ke = pergi menuju tempat. Contoh: Saya pergi ke hutan.
+dari = datang daripada tempat. Contoh: Saya balik dari gua.
+kepada = untuk seseorang. Contoh: Beri obor kepada kawan.', '["Saya pergi ___ sungai. Fikir: saya MENUJU sungai. Jawapan: ke."]'::jsonb FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi' ON CONFLICT (topic_id) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 1, 'mcq', 'Pemain itu tidur ___ dalam rumah kayu.', NULL, 'Dia berada di tempat itu.', '["ke","di","dari","kepada"]'::jsonb, 1, '[]'::jsonb, 'Berada di tempat: di (in/at).', 'approved', 'seed', 'm2:1', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 1, 'mcq', 'Dia berjalan dari rumah ___ gua untuk mencari emas.', NULL, 'Dia menuju gua.', '["ke","di","kepada","pada"]'::jsonb, 0, '[]'::jsonb, 'Menuju tempat: ke (to).', 'approved', 'seed', 'm2:2', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 2, 'mcq', 'Guide memberikan peta ___ pemain.', NULL, NULL, '["ke","di","kepada","dari"]'::jsonb, 2, '[]'::jsonb, 'Untuk seseorang: kepada.', 'approved', 'seed', 'm2:3', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 2, 'mcq', 'Dia baru balik ___ gua yang gelap.', NULL, NULL, '["di","dari","kepada","pada"]'::jsonb, 1, '[]'::jsonb, 'Datang daripada tempat: dari (from).', 'approved', 'seed', 'm2:4', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 2, 'cloze_typed', 'Slime melompat dari bukit ___ sungai. (Pilih: ke, di, kepada)', NULL, NULL, '[]'::jsonb, NULL, '["ke"]'::jsonb, 'Dari bukit menuju sungai: ke.', 'approved', 'seed', 'm2:5', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 3, 'cloze_typed', 'Pedagang itu menjual obor ___ kedainya. (Pilih: di, ke, kepada)', NULL, NULL, '[]'::jsonb, NULL, '["di"]'::jsonb, 'Tempat dia menjual: di.', 'approved', 'seed', 'm2:6', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 2, 'order_words', 'Susun perkataan menjadi ayat yang betul.', NULL, NULL, '["Dia","menyimpan","emas","di","dalam","peti"]'::jsonb, NULL, '["Dia menyimpan emas di dalam peti"]'::jsonb, 'Dia menyimpan emas di dalam peti.', 'approved', 'seed', 'm2:7', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kata Sendi Nama', 4, 3, 'write_sentence', 'Tulis satu ayat tentang rumah kamu dalam Terraria menggunakan perkataan “di”.', NULL, NULL, '[]'::jsonb, NULL, '[]'::jsonb, 'Contoh: Saya meletakkan obor di dalam rumah saya.', 'approved', 'seed', 'm2:8', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-terraria-kata-sendi'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO topics (subject_id, year, code, title, skill, sort, source) VALUES ('bm', 4, 'mission-kirby-bacaan-kebun', 'Misi Bacaan: Kebun Waddle Dee', 'Kefahaman', 1000, 'mission') ON CONFLICT DO NOTHING;
+INSERT INTO lessons (topic_id, body_md, worked) SELECT t.id, 'Cara menjawab soalan kefahaman:
+
+1. Baca petikan sampai habis.
+2. Baca soalan dan cari kata penting.
+3. Cari ayat dalam petikan yang menjawabnya.
+4. Jawab dalam ayat penuh. Mula dengan huruf besar dan tamat dengan noktah.', '["Soalan: Di manakah Waddle Dee duduk? Jawapan penuh: Waddle Dee duduk di tepi kebunnya."]'::jsonb FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-bacaan-kebun' ON CONFLICT (topic_id) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kefahaman', 4, 1, 'mcq', 'Mengapakah pokok sayur menjadi layu?', 'Pada pagi Sabtu, Kirby ternampak Waddle Dee duduk bersedih di tepi kebunnya. Semua pokok sayur kelihatan layu kerana sudah seminggu hujan tidak turun. Sungai pula terletak jauh dari kebun itu.
+
+Kirby mendapat satu idea. Dia mengajak kawan-kawannya membawa baldi dan berbaris dari sungai ke kebun. Mereka menghantar baldi berisi air daripada seorang kepada seorang. Menjelang tengah hari, semua pokok sudah disiram. Waddle Dee tersenyum lebar dan berjanji akan berkongsi hasil kebunnya dengan mereka.', 'Cari ayat kedua.', '["Hujan tidak turun selama seminggu","Kirby memijak pokok itu","Sungai melimpah ke kebun","Waddle Dee menjual pokok itu"]'::jsonb, 0, '[]'::jsonb, 'Petikan: sudah seminggu hujan tidak turun.', 'approved', 'seed', 'm3:1', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-bacaan-kebun'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kefahaman', 4, 2, 'write_sentence', 'Apakah idea Kirby untuk menyelamatkan kebun itu? Jawab dalam ayat penuh.', 'Pada pagi Sabtu, Kirby ternampak Waddle Dee duduk bersedih di tepi kebunnya. Semua pokok sayur kelihatan layu kerana sudah seminggu hujan tidak turun. Sungai pula terletak jauh dari kebun itu.
+
+Kirby mendapat satu idea. Dia mengajak kawan-kawannya membawa baldi dan berbaris dari sungai ke kebun. Mereka menghantar baldi berisi air daripada seorang kepada seorang. Menjelang tengah hari, semua pokok sudah disiram. Waddle Dee tersenyum lebar dan berjanji akan berkongsi hasil kebunnya dengan mereka.', 'Cari ayat yang bermula dengan “Dia mengajak”.', '[]'::jsonb, NULL, '[]'::jsonb, 'Contoh: Kirby mengajak kawan-kawannya menghantar air dari sungai ke kebun dengan baldi.', 'approved', 'seed', 'm3:2', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-bacaan-kebun'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kefahaman', 4, 2, 'write_sentence', 'Bagaimanakah perasaan Waddle Dee pada akhir cerita? Mengapa?', 'Pada pagi Sabtu, Kirby ternampak Waddle Dee duduk bersedih di tepi kebunnya. Semua pokok sayur kelihatan layu kerana sudah seminggu hujan tidak turun. Sungai pula terletak jauh dari kebun itu.
+
+Kirby mendapat satu idea. Dia mengajak kawan-kawannya membawa baldi dan berbaris dari sungai ke kebun. Mereka menghantar baldi berisi air daripada seorang kepada seorang. Menjelang tengah hari, semua pokok sudah disiram. Waddle Dee tersenyum lebar dan berjanji akan berkongsi hasil kebunnya dengan mereka.', 'Lihat ayat terakhir.', '[]'::jsonb, NULL, '[]'::jsonb, 'Contoh: Waddle Dee gembira kerana semua pokok sayurnya sudah disiram.', 'approved', 'seed', 'm3:3', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-bacaan-kebun'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kefahaman', 4, 3, 'write_sentence', 'Apakah nilai baik yang ditunjukkan oleh Kirby dan kawan-kawannya? Beri satu sebab.', 'Pada pagi Sabtu, Kirby ternampak Waddle Dee duduk bersedih di tepi kebunnya. Semua pokok sayur kelihatan layu kerana sudah seminggu hujan tidak turun. Sungai pula terletak jauh dari kebun itu.
+
+Kirby mendapat satu idea. Dia mengajak kawan-kawannya membawa baldi dan berbaris dari sungai ke kebun. Mereka menghantar baldi berisi air daripada seorang kepada seorang. Menjelang tengah hari, semua pokok sudah disiram. Waddle Dee tersenyum lebar dan berjanji akan berkongsi hasil kebunnya dengan mereka.', NULL, '[]'::jsonb, NULL, '[]'::jsonb, 'Contoh: Mereka bekerjasama kerana mereka menghantar baldi daripada seorang kepada seorang.', 'approved', 'seed', 'm3:4', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-bacaan-kebun'
+ON CONFLICT (seed_key) DO NOTHING;
+INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, seed_key, approved_at)
+SELECT 'bm', t.id, 'Kefahaman', 4, 4, 'write_sentence', 'Jika kamu berada di situ, apakah yang akan kamu lakukan? Tulis dua ayat.', 'Pada pagi Sabtu, Kirby ternampak Waddle Dee duduk bersedih di tepi kebunnya. Semua pokok sayur kelihatan layu kerana sudah seminggu hujan tidak turun. Sungai pula terletak jauh dari kebun itu.
+
+Kirby mendapat satu idea. Dia mengajak kawan-kawannya membawa baldi dan berbaris dari sungai ke kebun. Mereka menghantar baldi berisi air daripada seorang kepada seorang. Menjelang tengah hari, semua pokok sudah disiram. Waddle Dee tersenyum lebar dan berjanji akan berkongsi hasil kebunnya dengan mereka.', NULL, '[]'::jsonb, NULL, '[]'::jsonb, 'Contoh: Saya akan membantu mengangkat air. Saya juga akan mengajak jiran saya membantu.', 'approved', 'seed', 'm3:5', now()
+FROM topics t WHERE t.subject_id = 'bm' AND t.year = 4 AND t.code = 'mission-kirby-bacaan-kebun'
+ON CONFLICT (seed_key) DO NOTHING;

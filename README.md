@@ -7,6 +7,8 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - `/` – kid: first name (remembered on the device) → PIN pad → home (topics, rungs, streak) → practice (immediate feedback, 🚩 report) / monthly assessment.
 - `/parent` – Google sign-in, then the family dashboard: kid cards, add kid, reset PIN/unlock,
   weekly spot-check of 5 live questions with keys, flagged/quarantined questions, invite co-parent.
+- `/parent/library` – materials (notes + photos) and missions, split by subject and Tahun.
+- `/mcp/<token>` – remote MCP server for the parent's own Claude (see below).
 - `/parent/kids/:id` – per-kid report (baseline vs latest, topic ladder, per-skill accuracy + trend, most-missed, assessments) and `/export.csv`.
 
 ## How it works
@@ -25,6 +27,17 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - **Safety**: kids never receive `answer/accepted/explanation` before answering (`/api/check`). 🚩 sets `flagged`.
   Auto-quarantine: ≥4 graded answers and <25% correct → `flagged`.
 - **Assessment**: every ≥21 days. Uses the newest untaken `assessment_sets` row (Claude, Job D) or builds a fixed 20-question stratified set.
+
+## Missions, library and the Claude connector
+1. Parent adds material on `/parent/library` (pick subject and Tahun; paste text and/or up to 6 photos).
+2. Parent presses **Create link** under "Connect your Claude" on `/parent`, adds it in claude.ai (Settings → Connectors → custom connector) and says "Check Kidos and turn my new materials into missions".
+3. Claude reads the material and saves a lesson plus questions. The kid sees it under **Misi**, always unlocked. Starter missions ship in `seed.sql` (`scripts/missions.ts`).
+
+- The link is a password: only its hash is stored, it is shown once, and it can be replaced or turned off. All tools are scoped to that family; none deletes data.
+  It is for the parent's account only: it exposes answer keys and can change content. claude.ai accounts require users to be 18+.
+- Questions are validated server-side (`src/content.ts`) before they go live.
+- Assessments and "Latihan hari ini" use the topic ladder, not missions (a subject with only missions is assessed on those).
+- **Voice on Android**: uses the phone's text-to-speech. If silent: Android Settings → Text-to-speech → Google engine → Install voice data → Bahasa Melayu; open the site in Chrome.
 
 ## Setup (browser only)
 1. **Cloudflare**: Workers & Pages → Import repository `weilies/kidos`, deploy command `npx wrangler deploy`. Pushes to `main` redeploy.

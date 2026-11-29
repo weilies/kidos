@@ -101,6 +101,9 @@ per-kid adaptive practice from DB; parent dashboard + per-kid report (port of v1
 **Phase 3 – Insights and more subjects.** `insights` display, per-topic mastery, Tahun 5 bridge (serve Tahun 4 weak skills), Sejarah (language `zh`) as second subject, CSV export, weekly scheduled review (optional).
 
 ## 9. Decisions of 2026-11-29 (override earlier sections where they conflict)
+**Library, missions and MCP.** The parent may upload text and photos in the web app (replaces "Uploads" in §2), split by subject and Tahun.
+The Worker serves a remote MCP server so the parent's own Claude can read them and publish **missions** (topics with `source` `mission`/`material`, always open, outside the ladder). The app still never calls an LLM. No voice API: the browser's text-to-speech only.
+
 **Scope.** Kid 1 only for Phases 1-2 (schema stays multi-kid; kid 2 is added later). Books are scanned later by the parent (Job A).
 `ALLOWED_PARENT_EMAILS` is set as a Cloudflare secret (the owner's Gmail); do not commit it.
 

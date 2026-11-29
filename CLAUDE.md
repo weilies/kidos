@@ -8,6 +8,7 @@ Parents sign in with Google; kids sign in with first name + PIN on any device. A
 
 ## Current state
 **Read `docs/HANDOFF.md` first**: Phase 1 is deployed; the owner's manual checklist is not yet passed. Do not start Phase 2 until Phase 1 passes.
+- `src/mcp.ts` MCP server for the parent's Claude; `src/content.ts` question validation; `src/library.ts` library page; `scripts/missions.ts` starter missions.
 - `src/index.ts` routes/SQL; `src/engine.ts` pure engine; `src/auth.ts` cookies/PIN/Google; `src/pages.ts` kid (Malay) + parent (English) HTML; `scripts/` seed generator; `test/` unit tests.
 
 ## Environment
