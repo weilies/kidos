@@ -1,30 +1,46 @@
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-const head = (title: string, lang: string, css: string) =>
-  `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${css}</style></head><body>`;
+// Colours are variables so both themes share one stylesheet. Follows the device setting until the toggle is used.
+const LIGHT = `color-scheme:light;--bg:#ffeef6;--fg:#3a2340;--card:#fff;--shadow:#f3b6d4;--line:#f0b4d3;--rule:#eee;--track:#f6d3e5;
+--accent:#ff5fa8;--strong:#c0287a;--soft:#f8f3ff;--soft-line:#8a6bd1;--active:#ffd9ec;--muted:#7a6580;
+--good:#2e9d5b;--good-bg:#d9f5e3;--bad:#c62828;--bad-bg:#fde0e0;--page:#fff;--text:#222;--panel:#f7f2f5;--link:#1a56c4`;
+const DARK = `color-scheme:dark;--bg:#1a1220;--fg:#f3e8f4;--card:#261a30;--shadow:#4a2a4a;--line:#6b3f63;--rule:#3d2e48;--track:#3d2a44;
+--accent:#ff5fa8;--strong:#ff8cc4;--soft:#2f2342;--soft-line:#a98ff0;--active:#46264a;--muted:#b9a3bf;
+--good:#62d792;--good-bg:#16402a;--bad:#ff8a8a;--bad-bg:#4a1f24;--page:#151218;--text:#ececf0;--panel:#241f29;--link:#8ab4ff`;
+const THEME_CSS = `:root{${LIGHT}}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${DARK}}}:root[data-theme=dark]{${DARK}}
+a{color:var(--link)}.tt{display:flex;justify-content:flex-end;max-width:760px;margin:0 auto;padding:8px 12px 0}
+.tt button{display:inline-block;width:auto;margin:0;padding:4px 10px;font-size:16px;border-radius:20px;border:1px solid var(--rule);background:transparent;color:inherit;cursor:pointer}`;
+const THEME_EARLY = `<script>try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}
+function flipTheme(){var d=document.documentElement,dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches,n=dark?'light':'dark';
+d.dataset.theme=n;try{localStorage.setItem('theme',n)}catch(e){}}</script>`;
+const THEME_BTN = `<div class="tt"><button type="button" onclick="flipTheme()" title="Light / dark" aria-label="Light or dark theme">🌓</button></div>`;
 
-export const notFoundHtml = () => head("Not found", "en", "body{font-family:system-ui;padding:24px}") + `<h3>Not found</h3><a href="/">Home</a></body></html>`;
+const head = (title: string, lang: string, css: string) =>
+  `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${css}${THEME_CSS}</style>${THEME_EARLY}</head><body>${THEME_BTN}`;
+
+export const notFoundHtml = () => head("Not found", "en", "body{font-family:system-ui;padding:24px;background:var(--page);color:var(--text)}") + `<h3>Not found</h3><a href="/">Home</a></body></html>`;
 
 // ================================================================ kid app (Malay)
 // All dynamic text is set via textContent in the client script; nothing user-supplied is put into innerHTML.
 
-const KID_CSS = `body{font-family:system-ui,sans-serif;background:#ffeef6;margin:0;color:#3a2340}
-main{max-width:560px;margin:0 auto;padding:16px}.card{background:#fff;border-radius:18px;padding:18px;box-shadow:0 4px 0 #f3b6d4}
-.prog{height:10px;background:#f6d3e5;border-radius:6px;overflow:hidden;margin-bottom:12px}.prog i{display:block;height:100%;background:#ff5fa8;transition:width .3s}
-.skill{font-size:12px;font-weight:700;color:#c0287a;text-transform:uppercase;display:flex;justify-content:space-between}
-.passage,.lesson{background:#f8f3ff;border-left:4px solid #8a6bd1;padding:10px;border-radius:8px;margin:10px 0;font-size:15px;line-height:1.5;white-space:pre-wrap}
+const KID_CSS = `body{font-family:system-ui,sans-serif;background:var(--bg);margin:0;color:var(--fg)}
+main{max-width:560px;margin:0 auto;padding:16px}.card{background:var(--card);border-radius:18px;padding:18px;box-shadow:0 4px 0 var(--shadow)}
+.prog{height:10px;background:var(--track);border-radius:6px;overflow:hidden;margin-bottom:12px}.prog i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.skill{font-size:12px;font-weight:700;color:var(--strong);text-transform:uppercase;display:flex;justify-content:space-between}
+.passage,.lesson{background:var(--soft);border-left:4px solid var(--soft-line);padding:10px;border-radius:8px;margin:10px 0;font-size:15px;line-height:1.5;white-space:pre-wrap}
 h2{font-size:20px;margin:8px 0 14px}
-button{display:block;width:100%;text-align:left;font-size:17px;padding:13px;margin:8px 0;border-radius:12px;border:2px solid #f0b4d3;background:#fff;color:inherit;cursor:pointer}
-button:active{background:#ffd9ec}button.skip{border-style:dashed;color:#7a6580;font-size:14px;text-align:center}
-button.good{background:#d9f5e3;border-color:#2e9d5b}button.bad{background:#fde0e0;border-color:#d64545}
-button.flag{display:inline;width:auto;font-size:13px;padding:2px 8px;margin:0;border:1px solid #ddd}
+button{display:block;width:100%;text-align:left;font-size:17px;padding:13px;margin:8px 0;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit;cursor:pointer}
+button:active{background:var(--active)}button.skip{border-style:dashed;color:var(--muted);font-size:14px;text-align:center}
+button.good{background:var(--good-bg);border-color:var(--good)}button.bad{background:var(--bad-bg);border-color:var(--bad)}
+button.flag{display:inline;width:auto;font-size:13px;padding:2px 8px;margin:0;border:1px solid var(--rule)}
 .tiles button,.pinpad button{display:inline-block;width:auto;margin:4px;text-align:center}
 .pinpad button{width:30%;font-size:24px}.dots{font-size:30px;text-align:center;letter-spacing:8px;min-height:40px}
 .profile{text-align:center;font-size:20px}.profile span{font-size:40px;display:block}
-input,textarea{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border-radius:12px;border:2px solid #f0b4d3}
+input,textarea{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit}
 .big{font-size:44px;text-align:center;margin:8px 0}.streak{font-weight:700}.lv{font-size:14px;margin:3px 0}
-.review{font-size:14px;border-top:1px solid #eee;padding:8px 0}.ok{color:#2e9d5b;margin:8px 0}.no{color:#d64545;margin:8px 0}.hint{color:#8a6bd1;margin:8px 0}`;
+.review{font-size:14px;border-top:1px solid var(--rule);padding:8px 0}.ok{color:var(--good);margin:8px 0}.no{color:var(--bad);margin:8px 0}.hint{color:var(--soft-line);margin:8px 0}
+button.center{text-align:center}`;
 
 export const kidAppHtml = () => head("Kidos", "ms", KID_CSS) + `<main><div class="card" id="app">Memuatkan…</div></main><script>
 const app=document.getElementById('app');
@@ -37,32 +53,50 @@ async function api(path,body){
   if(!r.ok)throw Object.assign(new Error(d.error||'err'),{data:d,status:r.status});
   return d;
 }
+const NAMEKEY='kidos-name';
+const recall=()=>{try{return localStorage.getItem(NAMEKEY)||''}catch(e){return ''}};
+const remember=n=>{try{n?localStorage.setItem(NAMEKEY,n):localStorage.removeItem(NAMEKEY)}catch(e){}};
+// Read aloud with the device's own Malay voice (free, nothing leaves the app). Indonesian is the closest fallback.
+const synth=window.speechSynthesis;if(synth)synth.getVoices();
+const hush=()=>{if(synth)synth.cancel()};
+function listenBtn(label,text){
+  if(!synth)return '';
+  const b=btn(label,()=>{
+    const vs=synth.getVoices(),v=vs.find(x=>/^ms([-_]|$)/i.test(x.lang))||vs.find(x=>/^id([-_]|$)/i.test(x.lang));
+    if(vs.length&&!v){b.textContent='🔇 Peranti ini tiada suara Bahasa Melayu';return}
+    hush();const u=new SpeechSynthesisUtterance(text.replace(/_{2,}/g,' tempat kosong '));
+    u.lang=v?v.lang:'ms-MY';if(v)u.voice=v;u.rate=0.9;synth.speak(u)},'skip');
+  return b;
+}
 async function boot(){
   const s=await api('/api/state');
   if(s.mode==='kid')return home();
-  if(s.mode==='device')return pickProfile(s.profiles);
-  app.replaceChildren(el('h2',null,'Hai! 👋'),el('p',null,'Peranti ini belum disediakan. Minta ibu atau ayah log masuk dan tekan “Set up this device for kids”.'));
-  const a=el('a',null,'Ibu bapa: log masuk di sini');a.href='/parent';app.append(a);
+  const n=recall();n?pin(n):askName();
 }
-function pickProfile(ps){
-  app.replaceChildren(el('h2',null,'Siapa yang nak belajar hari ini? 🎮'));
-  if(!ps.length)app.append(el('p',null,'Belum ada profil. Minta ibu bapa tambah profil anak.'));
-  ps.forEach(p=>{const b=btn('',()=>pin(p),'profile');b.append(el('span',null,p.avatar),document.createTextNode(p.name));app.append(b)});
+function askName(){
+  app.replaceChildren(el('h2',null,'Hai! 👋 Siapa nama kamu?'));
+  const f=el('form'),inp=el('input');inp.placeholder='Nama kamu';inp.maxLength=40;inp.autocomplete='off';inp.setAttribute('aria-label','Nama kamu');
+  f.append(inp,el('button','center','Seterusnya ➜'));f.onsubmit=e=>{e.preventDefault();const n=inp.value.trim();if(n)pin(n)};
+  const a=el('a',null,'Ibu bapa: log masuk di sini');a.href='/parent';app.append(f,a);inp.focus();
 }
-function pin(p,msg){
-  let v='';app.replaceChildren(el('h2',null,p.avatar+' '+p.name+', masukkan PIN kamu'));
+function pin(name,msg){
+  let v='',busy=false;app.replaceChildren(el('h2',null,name+', masukkan PIN kamu 🔑'));
   const dots=el('div','dots','');app.append(dots);if(msg)app.append(el('p','no',msg));
   const pad=el('div','pinpad');app.append(pad);
   const draw=()=>dots.textContent='●'.repeat(v.length)||' ';
   [1,2,3,4,5,6,7,8,9,'⌫',0,'✔'].forEach(k=>pad.append(btn(String(k),async()=>{
+    if(busy)return;
     if(k==='⌫'){v=v.slice(0,-1);return draw()}
-    if(k==='✔'){if(v.length<4)return;
-      try{await api('/api/kid/login',{kid:p.id,pin:v});home()}
+    if(k==='✔'){if(v.length<4)return;busy=true;
+      try{await api('/api/kid/login',{name:name,pin:v});remember(name);await home()}
       catch(e){const d=e.data||{};
-        if(d.error==='locked')pin(p,'Terlalu banyak cubaan. Tunggu '+(d.minutes||15)+' minit, atau minta ibu bapa tolong. 🔒');
-        else pin(p,'PIN salah. Tinggal '+d.left+' cubaan lagi.')}return}
-    if(v.length<6){v+=k;draw()}})));
-  app.append(btn('↩ Tukar profil',boot,'skip'));draw();
+        if(d.error==='locked'){const m=d.minutes||15;pin(name,'Terlalu banyak cubaan. Tunggu '+(m>60?Math.ceil(m/60)+' jam':m+' minit')+', atau minta ibu bapa tolong. 🔒')}
+        else if(d.error==='ambiguous')pin(name,'Ada dua profil yang sama. Minta ibu bapa tukar PIN kamu.');
+        else if(d.error==='wrong')pin(name,'Nama atau PIN salah. Cuba lagi.');
+        else pin(name,'Alamak, ada masalah. Cuba lagi.')}
+      return}
+    if(v.length<6){v+=k;draw()}},'center')));
+  app.append(btn('↩ Bukan saya (tukar nama)',()=>{remember('');askName()},'skip'));draw();
 }
 async function home(){
   app.replaceChildren(el('p',null,'Memuatkan…'));
@@ -74,7 +108,7 @@ async function home(){
   (h.feedback||[]).forEach(f=>{const v=el('div','review');v.append(el('b',null,'💬 Maklum balas: '),el('div',null,f.stem),el('div',null,'Kamu tulis: '+(f.text_answer||'')),el('div','ok',f.feedback));app.append(v)});
   app.append(btn('▶ Latihan hari ini (10 soalan)',()=>start('practice')));
   app.append(btn(h.canAssess?'📝 Ujian bulanan':'📝 Ujian bulanan (lagi '+h.nextAssessDays+' hari)',()=>h.canAssess&&start('assessment'),h.canAssess?null:'skip'));
-  app.append(btn('↩ Tukar profil / log keluar',async()=>{await api('/api/kid/logout',{});boot()},'skip'));
+  app.append(btn('↩ Log keluar',async()=>{await api('/api/kid/logout',{});boot()},'skip'));
 }
 async function start(k){
   kind=k;let d;
@@ -91,11 +125,13 @@ function show(){
   app.replaceChildren();const q=Q[i];
   const p=el('div','prog');const b=el('i');b.style.width=(i/Q.length*100)+'%';p.append(b);
   const top=el('div','skill');top.append(el('span',null,q.skill+' · '+(i+1)+'/'+Q.length));
-  const fl=btn('🚩 Lapor',async()=>{if(!confirm('Soalan ini nampak salah? Lapor kepada ibu bapa?'))return;
+  const fl=btn('🚩 Lapor',async()=>{if(!fl.dataset.sure){fl.dataset.sure='1';fl.textContent='🚩 Soalan salah? Tekan lagi';return}fl.disabled=true;
     try{await api('/api/kid/flag',{id:q.id})}catch(e){}fl.textContent='🚩 Terima kasih!';fl.disabled=true},'flag');
   top.append(fl);app.append(p,top);
   if(q.passage)app.append(el('div','passage',q.passage));
   app.append(el('h2',null,q.stem));
+  // Practice only: in an assessment, reading the text himself is part of what is measured.
+  if(kind==='practice')app.append(listenBtn('🔊 Dengar soalan',[q.passage,q.stem].concat(q.type==='mcq'?q.options.map((o,k)=>'ABCD'[k]+'. '+o):[]).filter(Boolean).join('. ')));
   if(q.hint&&kind==='practice'){const h=btn('💡 Petunjuk',()=>{h.replaceWith(el('div','hint','💡 '+q.hint))},'skip');app.append(h)}
   const box=el('div');app.append(box);
   if(q.type==='mcq'){q.options.forEach((o,k)=>box.append(btn('ABCD'[k]+'. '+o,()=>answer({choice:k},box))));
@@ -116,9 +152,10 @@ async function answer(a,box){
     if(a.choice>=0&&!r.correct&&bs[a.choice])bs[a.choice].classList.add('bad')}
   const msg=r.correct===null?'✍️ Bagus! Ayat kamu akan disemak, maklum balas datang nanti.':r.correct?'✓ Betul! ':'✗ Jawapan: '+r.key+'. ';
   app.append(el('div',r.correct===false?'no':'ok',msg+(r.why||'')));
+  app.append(listenBtn('🔊 Dengar penerangan',msg.replace(/[✓✗✍️]/g,'')+(r.why||'')));
   app.append(btn(i+1<Q.length?'Seterusnya ➜':'Selesai ✅',next));
 }
-function next(){i++;i<Q.length?show():finish()}
+function next(){hush();i++;i<Q.length?show():finish()}
 async function finish(){
   app.replaceChildren(el('p',null,'Menghantar jawapan…'));let d;
   try{d=await api('/api/kid/submit',{subject:SUBJ,kind:kind,setId:setId,ids:Q.map(q=>q.id),answers:ans,duration:Math.round((Date.now()-t0)/1000)})}
@@ -137,15 +174,15 @@ boot().catch(()=>{app.textContent='Alamak, ada masalah. Muat semula halaman.'});
 
 // ================================================================ parent (English)
 
-const P_CSS = `body{font-family:system-ui;max-width:760px;margin:16px auto;padding:0 12px;color:#222}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.c{background:#f7f2f5;border-radius:12px;padding:10px}
-.c b{display:block;font-size:22px}table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #eee;font-size:14px;text-align:left;vertical-align:top}
-.bar{background:#eee;border-radius:6px;height:12px;overflow:hidden;min-width:80px}.bar i{display:block;height:100%}h3{margin-top:24px}small{color:#666}
-form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}input,select,button{font-size:15px;padding:6px 8px}.err{color:#c00}a.kid{text-decoration:none;color:inherit}`;
+const P_CSS = `html{background:var(--page)}body{font-family:system-ui;max-width:760px;margin:0 auto 16px;padding:0 12px;color:var(--text)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.c{background:var(--panel);border-radius:12px;padding:10px}
+.c b{display:block;font-size:22px}table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--rule);font-size:14px;text-align:left;vertical-align:top}
+.bar{background:var(--track);border-radius:6px;height:12px;overflow:hidden;min-width:80px}.bar i{display:block;height:100%}h3{margin-top:24px}small{color:var(--muted)}
+form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}input,select,button{font-size:15px;padding:6px 8px}.err{color:var(--bad)}a.kid{text-decoration:none;color:inherit}`;
 
 export function parentLoginHtml(clientId: string): string {
   return head("Kidos – parent sign-in", "en", P_CSS) + `<script src="https://accounts.google.com/gsi/client" async defer></script>
-<h2>Kidos · Parent sign-in</h2><p>Sign in with your Google account. Kids sign in on their device with a PIN.</p><div id="g"></div><p class="err" id="e"></p>
+<h2>Kidos · Parent sign-in</h2><p>Sign in with your Google account. Kids sign in on the <a href="/">home page</a> with their name and PIN.</p><div id="g"></div><p class="err" id="e"></p>
 <script>
 const CID=${JSON.stringify(clientId).replace(/</g, "\\u003c")};
 async function cb(r){const x=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({credential:r.credential})});
@@ -188,19 +225,17 @@ Latest ${k.latest ?? "–"}% ${delta == null ? "" : `<span style="color:${delta 
 <select name="year">${[1, 2, 3, 4, 5, 6].map((y) => `<option value="${y}"${y === 4 ? " selected" : ""}>Tahun ${y}</option>`).join("")}</select>
 <select name="avatar">${d.avatars.map((a) => `<option>${esc(a)}</option>`).join("")}</select>
 <input name="pin" inputmode="numeric" pattern="\\d{4,6}" placeholder="PIN (4-6 digits)" required size="10"><button>Add</button><span class="err"></span></form>
-<h3>Kid device</h3><p>On the kid's tablet/phone: sign in here, then press the button. This device then shows the kid profiles, and <b>you are signed out</b> so the kid can't open this page.</p>
-<button id="dev">Set up this device for kids</button>
+<h3>Kid sign-in</h3><p>On any phone, tablet or computer, open <a href="/" id="kidurl">the home page</a> and enter the kid's first name and PIN. A kid signing in also signs you out on that device. On a shared device, sign out here when you finish.</p>
 <h3>Weekly spot-check (${esc(d.week)}): 5 random live questions with keys</h3><p><small>If a key looks wrong, tell Claude the question number to retire it.</small></p>
 <table><tr><th>#</th><th>Question</th><th>Key</th></tr>${sample || "<tr><td colspan=3>No live questions.</td></tr>"}</table>
 <h3>Flagged / quarantined questions</h3><ol>${flagged || "<li>None 🎉</li>"}</ol>
 <h3>Parents in this family</h3><ul>${d.parents.map((p) => `<li>${esc(p.email)}${p.name ? ` (${esc(p.name)})` : ""}</li>`).join("")}</ul>
 <form id="inv"><input name="email" type="email" placeholder="co-parent@gmail.com" required><button>Invite co-parent</button><span class="err"></span></form>
-<p><small>Invited co-parents must also be added as Google OAuth test users while the app is in Testing mode.</small></p>
 ${POST_JS}<script>
 form('add','/api/parent/kids',f=>({name:f.get('name'),year:Number(f.get('year')),avatar:f.get('avatar'),pin:f.get('pin')}));
 form('inv','/api/parent/invite',f=>({email:f.get('email')}));
 document.querySelectorAll('.pinform').forEach(F=>form(F.id,'/api/parent/kids/'+F.dataset.kid+'/pin',f=>({pin:f.get('pin')}),()=>{F.querySelector('.err').textContent='Saved ✓'}));
-document.getElementById('dev').onclick=async()=>{if(!confirm('Set up this device for kids and sign out?'))return;await post('/api/parent/device',{});location.href='/'};
+document.getElementById('kidurl').textContent=location.origin;
 document.getElementById('out').onclick=async e=>{e.preventDefault();await post('/api/logout',{});location.reload()};
 </script></body></html>`;
 }
@@ -231,7 +266,7 @@ export function kidReportHtml(d: ReportData): string {
   const mins = Math.round(d.attempts.reduce((s, a) => s + a.duration_sec, 0) / 60);
   const days14 = new Set(A.filter((a) => Date.now() - Date.parse(a.taken_at) < 14 * 864e5).map((a) => a.taken_at.slice(0, 10))).size;
   const pts = A.slice(-30).map((a, i, arr) => `${arr.length > 1 ? (i / (arr.length - 1)) * 300 : 150},${60 - a.p * 0.56}`).join(" ");
-  const spark = A.length ? `<svg viewBox="0 0 300 62" width="100%" height="62"><polyline fill="none" stroke="#c0287a" stroke-width="2" points="${pts}"/></svg>` : "";
+  const spark = A.length ? `<svg viewBox="0 0 300 62" width="100%" height="62"><polyline fill="none" style="stroke:var(--strong)" stroke-width="2" points="${pts}"/></svg>` : "";
   const sk = d.skills.map((r) => {
     const p1 = pct(r.ok1, r.n1);
     const trend = r.n2 >= 3 ? p1 - pct(r.ok2, r.n2) : null;

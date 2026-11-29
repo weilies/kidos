@@ -4,10 +4,10 @@
 
 ## Project
 Family learning system for the owner's two kids (Malaysian primary school, KSSR). Cloudflare Worker + Neon Postgres + Google SSO.
-Parents sign in with Google; kids use PIN profiles. AI-generated questions go live automatically after Claude's self-check and are auto-quarantined if they look wrong (see SPEC §9).
+Parents sign in with Google; kids sign in with first name + PIN on any device. AI-generated questions go live automatically after Claude's self-check and are auto-quarantined if they look wrong (see SPEC §9).
 
 ## Current state
-**Read `docs/HANDOFF.md` first**: Phase 1 is code-complete and DB-applied; deploy, Google client and secrets are pending owner confirmation. Do not start Phase 2 until Phase 1 passes.
+**Read `docs/HANDOFF.md` first**: Phase 1 is deployed; the owner's manual checklist is not yet passed. Do not start Phase 2 until Phase 1 passes.
 - `src/index.ts` routes/SQL; `src/engine.ts` pure engine; `src/auth.ts` cookies/PIN/Google; `src/pages.ts` kid (Malay) + parent (English) HTML; `scripts/` seed generator; `test/` unit tests.
 
 ## Environment
@@ -15,7 +15,7 @@ Parents sign in with Google; kids use PIN profiles. AI-generated questions go li
 - Worker secrets (Cloudflare dashboard, type Secret): `DATABASE_URL` (pooled), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET`.
   Local dev: `.dev.vars` (gitignored) with the same names. Never commit secrets or print them.
 - Deploy: push to `main` → Cloudflare Workers Git integration builds and deploys automatically. Claude Code runs in the browser, so no `wrangler` CLI. You have the Neon and Cloudflare MCP: use the **Neon MCP** to apply and verify `schema.sql`/`seed.sql` on project `kidos` (always pass `project_id`; ask before destructive SQL; never create/delete Neon projects). Use the **Cloudflare MCP** to inspect the Worker (list, code, logs); only set secrets or deploy through it if a tool clearly supports it, and never print secret values.
-- Google OAuth client: Web application, "Testing" mode, authorised JS origin = the Worker URL (+ `http://localhost:8787` for dev). ID-token flow only; no client secret.
+- Google OAuth client: Web application `Kidos` in the shared GCP project `next-novas` (In production; do not change its branding or audience), authorised JS origin = the Worker URL (+ `http://localhost:8787` for dev). ID-token flow only; no client secret.
 
 ## Commands
 ```

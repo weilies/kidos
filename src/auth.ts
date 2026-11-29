@@ -1,14 +1,12 @@
 // Auth helpers. Pure except verifyGoogle (fetches Google's JWKS).
 
-export type Kind = "parent" | "device" | "kid";
+export type Kind = "parent" | "kid";
 export interface ParentTok { t: "parent"; pid: string; fam: string; email: string; exp: number }
-export interface DeviceTok { t: "device"; fam: string; exp: number }
 export interface KidTok { t: "kid"; kid: string; fam: string; exp: number }
-export type Tok = ParentTok | DeviceTok | KidTok;
+export type Tok = ParentTok | KidTok;
 
 export const COOKIE: Record<Kind, { name: string; maxAge: number }> = {
   parent: { name: "sid", maxAge: 30 * 86400 },
-  device: { name: "dev", maxAge: 180 * 86400 },
   kid: { name: "kid", maxAge: 12 * 3600 },
 };
 
@@ -58,6 +56,10 @@ export const PIN_RE = /^\d{4,6}$/;
 export const PBKDF2_ITER = 100_000; // Workers' WebCrypto caps PBKDF2 at 100k iterations
 export const LOCK_TRIES = 5;
 export const LOCK_MS = 15 * 60_000;
+export const DAY_TRIES = 20;
+export const DAY_MS = 24 * 3600_000;
+/** Kids sign in by typing their first name: ignore case and extra spaces. */
+export const normName = (s: string) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 
 export async function hashPin(pin: string, saltB64?: string): Promise<{ salt: string; hash: string }> {
   const salt = saltB64 ? unb64u(saltB64) : crypto.getRandomValues(new Uint8Array(16));
@@ -73,11 +75,16 @@ export async function verifyPin(pin: string, salt: string, hash: string): Promis
   for (let i = 0; i < h.length; i++) d |= h.charCodeAt(i) ^ hash.charCodeAt(i);
   return d === 0;
 }
-/** failures = timestamps (ms) of wrong PINs. Locked while >=5 inside the last 15 min; returns ms until unlock (0 = open). */
+/**
+ * failures = timestamps (ms) of wrong PINs. Locked while >=5 fall inside 15 min, or >=20 inside 24 h
+ * (sign-in is open to any device, so slow guessing is capped too). Returns ms until unlock (0 = open).
+ */
 export function lockRemaining(failures: number[], now = Date.now()): number {
-  const recent = failures.filter((t) => now - t < LOCK_MS).sort((a, b) => b - a);
-  if (recent.length < LOCK_TRIES) return 0;
-  return Math.max(0, recent[LOCK_TRIES - 1] + LOCK_MS - now);
+  const until = (tries: number, span: number) => {
+    const recent = failures.filter((t) => now - t < span).sort((a, b) => b - a);
+    return recent.length < tries ? 0 : Math.max(0, recent[tries - 1] + span - now);
+  };
+  return Math.max(until(LOCK_TRIES, LOCK_MS), until(DAY_TRIES, DAY_MS));
 }
 
 /** Verifies a Google Identity Services ID token (RS256) against Google's published keys. */

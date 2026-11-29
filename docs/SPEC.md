@@ -93,7 +93,8 @@ Kid in Tahun 5 may be served Tahun 4 content for weak skills. Skills come from t
 - Assessment sets are fixed lists so results are comparable month to month; ≥3 weeks apart.
 
 ## 8. Build phases (each ends deployed and demo-able)
-**Phase 1 – Multi-kid foundation.** New schema + seed import; parent SSO + family creation; add kid + PIN; device setup cookie; kid login via PIN;
+**Phase 1 – Multi-kid foundation.** New schema + seed import; parent SSO + family creation; add kid + PIN; kid login with first name + PIN on any device
+(decided 2026-11-29; replaces the `device` cookie setup in §3 and §6; lockout 5 per 15 min and 20 per 24 h; a kid signing in clears the parent cookie); light/dark theme;
 per-kid adaptive practice from DB; parent dashboard + per-kid report (port of v1 `/parent`). *Accept:* two kids with separate progress; kid cannot reach `/parent`; parent of family A cannot read family B; wrong PIN lockout works.
 **Phase 2 – Claude content workflow.** `claude_requests`, `materials`, `topics`, `/parent/review` approve/edit/reject, flag button, assessment sets (draft→approved), coverage view.
 *Accept:* a draft question is invisible to kids until approved; approved question appears in next practice.

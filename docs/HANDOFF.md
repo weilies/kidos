@@ -1,14 +1,14 @@
 # Handoff – where we are (updated 2026-11-29)
 
-**Phase 1 (multi-kid foundation) is code-complete, DB applied and deployed. Parent sign-in works on the deployed Worker. The manual checklist is not yet passed.**
+**Phase 1 (multi-kid foundation) is code-complete, DB applied and deployed. Parent sign-in and adding a kid work on the deployed Worker. The rest of the manual checklist is not yet passed.**
 Do not start Phase 2 until the owner has clicked through the checklist below and says Phase 1 passes.
 
 ## Done
 - Neon `kidos` (`red-fog-08206612`): v1 tables dropped (owner OK'd), `schema.sql` + `seed.sql` applied and verified: 1 subject (`bm`), 5 topics (`seed-*`, Tahun 4), 50 approved questions (source `seed`, rungs 2-4).
   `topic_progress.rung_since` was added after the first apply (also appended to `schema.sql`, applied live).
-- App: parent Google SSO + family creation (allow-list), add kid + PIN (PBKDF2 100k, 5 tries / 15 min lock, parent reset), device cookie (`dev`, signs parent out), kid PIN login (`kid`, 12 h),
+- App: parent Google SSO + family creation (allow-list), add kid + PIN (PBKDF2 100k, 5 tries / 15 min and 20 / 24 h lock, parent reset), kid name + PIN login on any device (`kid`, 12 h, signs parent out), light/dark theme,
   per-kid practice (70/30 hybrid, rungs 1-4, `/api/check`, 🚩 flag, auto-quarantine), monthly assessment (21 days), streak, parent dashboard (weekly 5-question sample with keys, flagged list, invite co-parent), per-kid report + CSV.
-- Tests: `npm test` (engine 13, auth 7), `npx tsc --noEmit` clean. Tenant isolation checked with SQL on a throwaway Neon branch `phase1-isolation-test` (safe to delete).
+- Tests: `npm test` (engine 13, auth 8), `npx tsc --noEmit` clean. Tenant isolation checked with SQL on a throwaway Neon branch `phase1-isolation-test` (safe to delete).
 
 ## Deployment (set up 2026-11-29)
 - Cloudflare Worker `kidos`: https://kidos.weilies-chok.workers.dev, Git integration on `weilies/kidos`, production branch `main`, no build command, deploy command `npx wrangler deploy`. Preview builds are on (default).
@@ -20,20 +20,23 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 ## Open
 1. Owner manual checklist below (not yet passed).
 2. Not built (needs Claude content jobs, Phase 2): Tahun 3 diagnostic/placement questions, `lessons` rows, output-type questions (`cloze_typed`/`order_words`/`write_sentence`; UI exists, no data), `/parent/review`, `claude_requests` UI, weekly insights.
-3. Docs drift: README "Setup" and `CLAUDE.md` still describe a Testing-mode consent screen, and `CLAUDE.md` "Current state" still says deploy is pending.
+3. Talking tutor, asked for 2026-11-29, not built: after a wrong practice answer the kid asks why in Malay, asks for a word or sentence translation, and hears the reply. Needs an LLM API, which conflicts with `CLAUDE.md` rule 6 and `SPEC.md`; owner to decide. Free browser read-aloud is already in. `/parent` shows answer keys, so a kid's assistant must not use it.
+4. Noticed, not changed: assessment answers count toward topic rungs, so the first practice afterwards can show "turun Tangga" messages for locked topics.
 
 ## Manual checklist (owner)
-- [ ] `/parent` sign-in with allow-listed Gmail creates a family; add a kid.
+- [x] `/parent` sign-in with allow-listed Gmail creates a family; add a kid.
 - [ ] Non-listed Gmail → "not allowed".
-- [ ] "Set up this device for kids" → profiles shown; `/parent` now shows sign-in (parent signed out).
+- [ ] On any device, `/` → first name + PIN → kid home; afterwards `/parent` on that device asks for sign-in.
 - [ ] 5 wrong PINs → locked 15 min; parent PIN reset unlocks.
 - [ ] Practice shows feedback per answer; report + CSV list the attempt.
-- [ ] 🚩 on a question → appears under Flagged on dashboard.
+- [ ] 🚩 on a question (tap twice) → appears under Flagged on dashboard.
 - [ ] Second Gmail (temporarily allow-listed) gets an empty family; kid-A report URL → "Not found".
 - [ ] Assessment: no feedback until the end; button disabled for 21 days after.
+- [ ] 🌓 switches light/dark and stays after reload.
 
 ## Gotchas
-- Cookies: `sid` (parent 30 d), `dev` (device 180 d), `kid` (12 h); HMAC-signed, kind-checked. Changing `SESSION_SECRET` invalidates all, kid devices need re-setup.
+- Cookies: `sid` (parent 30 d), `kid` (12 h); HMAC-signed, kind-checked. Changing `SESSION_SECRET` signs everyone out.
+- Avoid `confirm()`/`alert()`: some embedded browsers swallow them and the button looks dead.
 - POSTs must be `application/json` and same-origin (CSRF guard in `src/index.ts`).
 - Workers cap PBKDF2 at 100k iterations; do not raise it.
 - Kid `/api/check` is the only place answers/explanations leave the server; `/api/kid/session` strips them. Assessment results return keys only after submit.

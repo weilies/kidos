@@ -4,7 +4,7 @@ import {
   type LastSeen, type Progress, type Q, type QType,
 } from "./engine";
 import {
-  clearCookie, hashPin, isAllowedParent, lockRemaining, PIN_RE, readTok, setCookie, sign, verifyGoogle, verifyPin,
+  clearCookie, hashPin, isAllowedParent, lockRemaining, normName, PIN_RE, readTok, setCookie, sign, verifyGoogle, verifyPin,
   type KidTok, type ParentTok,
 } from "./auth";
 import { kidAppHtml, parentDashboardHtml, parentLoginHtml, kidReportHtml, notFoundHtml } from "./pages";
@@ -77,7 +77,7 @@ async function route(req: Request, env: Env): Promise<Response> {
     return parentRoutes(req, env, sql, pt, url);
   }
 
-  // ---------------- device + kid
+  // ---------------- kid
   if (m === "GET" && p === "/api/state") return kidState(req, env, sql);
   if (m === "POST" && p === "/api/kid/login") return kidLogin(req, env, sql);
   if (m === "POST" && p === "/api/kid/logout") return json({ ok: true }, 200, { "set-cookie": clearCookie("kid") });
@@ -173,12 +173,6 @@ async function parentRoutes(req: Request, env: Env, sql: Sql, pt: ParentTok, url
     return json({ ok: true });
   }
 
-  if (m === "POST" && p === "/api/parent/device") {
-    // Device cookie for kids; the parent session is cleared so a kid on this device cannot open /parent.
-    const dev = await sign({ t: "device", fam, exp: Date.now() + 180 * DAY }, env.SESSION_SECRET);
-    return json({ ok: true }, 200, [["set-cookie", setCookie("device", dev)], ["set-cookie", clearCookie("parent")], ["set-cookie", clearCookie("kid")]]);
-  }
-
   if (m === "POST" && p === "/api/parent/invite") {
     const b = await body<{ email?: string }>(req);
     const email = String(b?.email || "").trim().toLowerCase();
@@ -189,41 +183,62 @@ async function parentRoutes(req: Request, env: Env, sql: Sql, pt: ParentTok, url
   return p.startsWith("/api/") ? json({ error: "not_found" }, 404) : html(notFoundHtml(), 404);
 }
 
-// ================================================================ device + kid auth
+// ================================================================ kid auth
 
 async function kidState(req: Request, env: Env, sql: Sql): Promise<Response> {
   const kt = await readTok(req, "kid", env.SESSION_SECRET);
-  if (kt) {
-    const kid = await kidRow(sql, kt);
-    if (kid) return json({ mode: "kid", kid: { name: kid.name, avatar: kid.avatar, year: kid.year } });
-  }
-  const dt = await readTok(req, "device", env.SESSION_SECRET);
-  if (!dt) return json({ mode: "none" });
-  const kids = (await sql`SELECT id, name, avatar FROM kids WHERE family_id = ${dt.fam} AND NOT archived ORDER BY created_at`) as Row[];
-  return json({ mode: "device", profiles: kids });
+  const kid = kt ? await kidRow(sql, kt) : null;
+  return json(kid ? { mode: "kid", kid: { name: kid.name, avatar: kid.avatar, year: kid.year } } : { mode: "none" });
 }
 
+/**
+ * Name + PIN from any device. Names are not unique, so the PIN must match exactly one kid.
+ * Unknown name and wrong PIN get the same answer, and the kid list is never sent to the browser.
+ */
 async function kidLogin(req: Request, env: Env, sql: Sql): Promise<Response> {
-  const dt = await readTok(req, "device", env.SESSION_SECRET);
-  if (!dt) return json({ error: "device" }, 401);
-  const b = await body<{ kid?: string; pin?: string }>(req);
-  const id = String(b?.kid || "");
-  if (!isUuid(id)) return json({ error: "bad" }, 400);
-  const rows = (await sql`SELECT id, family_id, pin_salt, pin_hash FROM kids WHERE id = ${id} AND family_id = ${dt.fam} AND NOT archived`) as Row[];
-  const kid = rows[0];
-  if (!kid) return json({ error: "bad" }, 400);
-  const fails = (await sql`SELECT extract(epoch FROM failed_at) * 1000 AS t FROM pin_failures
-    WHERE kid_id = ${kid.id} AND failed_at > now() - interval '15 minutes'`) as Row[];
-  const wait = lockRemaining(fails.map((f) => Number(f.t)));
-  if (wait > 0) return json({ error: "locked", minutes: Math.ceil(wait / 60000) }, 429);
-  if (!(await verifyPin(String(b?.pin || ""), kid.pin_salt, kid.pin_hash))) {
-    await sql`INSERT INTO pin_failures (kid_id) VALUES (${kid.id})`;
-    const left = Math.max(0, 5 - fails.length - 1);
-    return json({ error: left ? "wrong_pin" : "locked", left, minutes: 15 }, left ? 401 : 429);
+  const b = await body<{ name?: string; pin?: string }>(req);
+  const name = normName(String(b?.name || "")).slice(0, 40);
+  const pin = String(b?.pin || "");
+  if (!name || !PIN_RE.test(pin)) return json({ error: "bad" }, 400);
+  const kids = (await sql`SELECT id, family_id, pin_salt, pin_hash FROM kids
+    WHERE lower(regexp_replace(btrim(name), '\\s+', ' ', 'g')) = ${name} AND NOT archived ORDER BY created_at LIMIT 5`) as Row[];
+
+  const dropAttempt = (kidId: string, at: string) => sql`DELETE FROM pin_failures WHERE kid_id = ${kidId} AND failed_at::text = ${at}`;
+  const open: { kid: Row; at: string; times: number[] }[] = [];
+  let lockedFor = 0;
+  for (const kid of kids) {
+    // Record the attempt before checking it, so parallel guesses cannot slip under the limit.
+    const mine = (await sql`INSERT INTO pin_failures (kid_id) VALUES (${kid.id}) RETURNING failed_at::text AS at`) as Row[];
+    const at = mine[0].at as string;
+    const prior = (await sql`SELECT extract(epoch FROM failed_at) * 1000 AS t FROM pin_failures
+      WHERE kid_id = ${kid.id} AND failed_at > now() - interval '24 hours' AND failed_at::text <> ${at}`) as Row[];
+    const times = prior.map((f) => Number(f.t));
+    const wait = lockRemaining(times);
+    if (wait > 0) {
+      await dropAttempt(kid.id, at);
+      lockedFor = Math.max(lockedFor, wait);
+    } else open.push({ kid, at, times });
   }
+
+  const matches: typeof open = [];
+  for (const c of open) if (await verifyPin(pin, c.kid.pin_salt, c.kid.pin_hash)) matches.push(c);
+
+  if (matches.length > 1) {
+    for (const c of matches) await dropAttempt(c.kid.id, c.at);
+    return json({ error: "ambiguous" }, 409);
+  }
+  if (!matches.length) {
+    if (open.length) lockedFor = Math.min(...open.map((c) => lockRemaining([...c.times, Date.now()])));
+    return lockedFor > 0 ? json({ error: "locked", minutes: Math.ceil(lockedFor / 60000) }, 429) : json({ error: "wrong" }, 401);
+  }
+  const { kid } = matches[0];
   await sql`DELETE FROM pin_failures WHERE kid_id = ${kid.id}`;
   const tok: KidTok = { t: "kid", kid: kid.id, fam: kid.family_id, exp: Date.now() + 12 * 3600_000 };
-  return json({ ok: true }, 200, { "set-cookie": setCookie("kid", await sign(tok, env.SESSION_SECRET)) });
+  // Also sign any parent out on this device, so a kid cannot open /parent (it shows answer keys).
+  return json({ ok: true }, 200, [
+    ["set-cookie", setCookie("kid", await sign(tok, env.SESSION_SECRET))],
+    ["set-cookie", clearCookie("parent")],
+  ]);
 }
 
 async function kidRow(sql: Sql, kt: KidTok): Promise<Row | null> {
