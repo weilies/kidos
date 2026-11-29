@@ -29,7 +29,8 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 ## Open
 1. Owner manual checklist below (not yet passed).
 2. Not built (Phase 2): Tahun 3 diagnostic/placement questions, `/parent/review` approve/edit, `claude_requests` UI, weekly insights.
-3. AI tutor built, waiting for the owner to add `ANTHROPIC_API_KEY`, test replies and switch it on. Malay quality of Haiku not yet judged. Anthropic's guidance also expects privacy-law compliance to be stated; `/privacy` describes data handling but makes no compliance claim, and Anthropic's child-safety system prompt (if offered) is not included.
+3. AI tutor: `ANTHROPIC_API_KEY` is set and a live parent **Test reply** worked. The owner still has to switch it on, let the kid try it and judge the Malay (the first sample used "anda", mixed in English "because" and left one food word untranslated in the Chinese line).
+   Next from the owner: feedback from the kid's trial, then PDFs of current school material (first real use of the claude.ai connector). Anthropic's guidance also expects privacy-law compliance to be stated; `/privacy` describes data handling but makes no compliance claim, and Anthropic's child-safety system prompt (if offered) is not included.
 4. Noticed, not changed: assessment answers count toward topic rungs, so the first practice afterwards can show "turun Tangga" messages for locked topics.
 
 ## Manual checklist (owner)
@@ -53,3 +54,4 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 - `scripts/v1-questions.ts` exists only to regenerate `seed.sql` (`npm run seed`); it is not imported by the app.
 - Workers deploy on push to `main`; Claude on the web cannot run `wrangler`.
 - Worker Logs/Traces are off (Settings → Observability). Turn Logs on before debugging a runtime error.
+- Add every Worker value as type **Secret**. A plain "Variable" added in the dashboard is readable there and is not in `wrangler.toml`, so a Git deploy can remove it.
