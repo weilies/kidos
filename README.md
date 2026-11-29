@@ -1,57 +1,41 @@
-# Kidos – Darjah 4 Bahasa Malaysia coach
+# Kidos – family learning system (v2, Phase 1)
 
-Cloudflare Worker + Neon Postgres. Kid and parent sign in with Google.
+Cloudflare Worker + Neon Postgres. Parents sign in with Google; kids use a profile + PIN on a device the parent set up.
+Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAUDE_JOBS.md`); the app never calls an LLM.
 
-- `/` – kid app (adaptive daily practice, monthly assessment)
-- `/parent` – parent report (progress, skills, weak spots, CSV)
-- Difficulty is per skill (levels 1-3): ≥80% in a session moves up, ≤40% moves down.
-- Each practice mixes: 3 retries of earlier misses + questions sampled toward his weakest skills.
-- New questions: edit `src/questions.ts`, push, Cloudflare redeploys.
+## Routes
+- `/` – kid device: profile picker → PIN pad → home (topics, rungs, streak) → practice (immediate feedback, 🚩 report) / monthly assessment.
+- `/parent` – Google sign-in, then the family dashboard: kid cards, add kid, reset PIN/unlock, "Set up this device for kids",
+  weekly spot-check of 5 live questions with keys, flagged/quarantined questions, invite co-parent.
+- `/parent/kids/:id` – per-kid report (baseline vs latest, topic ladder, per-skill accuracy + trend, most-missed, assessments) and `/export.csv`.
 
-## Deploy (browser only, no terminal)
-1. **Cloudflare dashboard:** Workers & Pages → Create → Import a repository → `weilies/kidos`, deploy command `npx wrangler deploy`. Note the `https://kidos.<subdomain>.workers.dev` URL. Every push to `main` redeploys automatically.
-2. **Google Cloud console:** create the OAuth Web client with that URL as Authorized JavaScript origin (steps below) → copy the Client ID.
-3. **Cloudflare → the Worker → Settings → Variables and Secrets** (type Secret): `DATABASE_URL` (pooled Neon string from Vercel → Storage → kidos), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS`, `SESSION_SECRET` (random 32+ chars). Redeploy.
-4. **Database:** Claude Code writes `schema.sql`/`seed.sql` and applies them to Neon with the Neon MCP (the owner's Claude chat can also do it).
-(v1 used `KID_EMAIL`/`PARENT_EMAIL`; v2 replaces them with `ALLOWED_PARENT_EMAILS`. The v1 section below is outdated.)
+## How it works
+- **Cookies** (HMAC-signed, HttpOnly, Secure, SameSite=Lax): `sid` parent (30 d), `dev` device (180 d, family only), `kid` (12 h).
+  "Set up this device" sets `dev` and **signs the parent out** on that device.
+- **First login** creates a family only if the email is in `ALLOWED_PARENT_EMAILS`. Invited co-parents join the inviter's family.
+- **PIN**: 4-6 digits, PBKDF2-SHA256 (100k iterations, per-kid salt). 5 wrong tries → locked 15 min. A parent can reset the PIN, which also unlocks.
+- **Practice** (`src/engine.ts`): approved questions for the kid's Tahun and Tahun-1 (shared bank + own family). Topics are ordered groups;
+  ~70% from the active topic at its rung, ~30% review from mastered topics. Rungs 1-4: up at ≥80%, down at ≤40% of the last 10 answers on the rung (min 5).
+  A topic is mastered at ≥80% of the last 10 on rung 3-4; the next one unlocks. From rung 2, ≥30% output-type questions when available.
+- **Question types**: `mcq`, `cloze_typed`, `order_words` (graded against `accepted`), `write_sentence` (stored, feedback by Claude → shown on kid home).
+- **Safety**: kids never receive `answer/accepted/explanation` before answering (`/api/check`). 🚩 sets `flagged`.
+  Auto-quarantine: ≥4 graded answers and <25% correct → `flagged`.
+- **Assessment**: every ≥21 days. Uses the newest untaken `assessment_sets` row (Claude, Job D) or builds a fixed 20-question stratified set.
 
-## One-time setup, v1 (order matters)
+## Setup (browser only)
+1. **Cloudflare**: Workers & Pages → Import repository `weilies/kidos`, deploy command `npx wrangler deploy`. Pushes to `main` redeploy.
+2. **Google Cloud**: OAuth client (Web application), Authorized JavaScript origin = the Worker URL (+ `http://localhost:8787` for dev).
+   Consent screen in Testing; add every parent Gmail as a test user. No client secret needed.
+3. **Worker secrets** (Settings → Variables and Secrets, type Secret):
+   `DATABASE_URL` (pooled Neon string), `GOOGLE_CLIENT_ID`, `ALLOWED_PARENT_EMAILS` (comma-separated), `SESSION_SECRET` (random, ≥32 chars).
+   v1's `KID_EMAIL`/`PARENT_EMAIL` are no longer used and can be deleted.
+4. **Database** (applied by Claude Code via the Neon MCP, project `kidos`): `migrations/001_drop_v1.sql` (one-off, done 2026-11-29), `schema.sql`, `seed.sql`.
+   Regenerate the seed with `npm run seed` (source: `scripts/v1-questions.ts`, v1 levels 1/2/3 → rungs 2/3/4).
+5. Sign in at `/parent`, add a kid, then on the kid's device sign in and press **Set up this device for kids**.
 
-### 1. Deploy the Worker (no secrets yet)
-1. Cloudflare dashboard → Workers & Pages → Create → **Import a repository** → pick `weilies/kidos`.
-2. Project name `kidos`, branch `main`, build command empty, deploy command `npx wrangler deploy`.
-3. Deploy. Note the URL, e.g. `https://kidos.<your-subdomain>.workers.dev`. (It shows an error until step 3; that's expected.)
-
-### 2. Google sign-in (Client ID)
-1. https://console.cloud.google.com → create project `kidos`.
-2. **Google Auth Platform** (or APIs & Services → OAuth consent screen):
-   - Branding: app name `Kidos`, your support email.
-   - Audience: **External**, publishing status **Testing**.
-   - **Test users**: add the kid's Gmail AND your own Gmail. (Only listed users can sign in while in Testing.)
-3. **Clients** (or Credentials) → Create OAuth client ID → type **Web application**.
-   - **Authorized JavaScript origins**: your Worker URL from step 1 (no trailing slash). Leave redirect URIs empty.
-4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`). You do not need the client secret.
-
-### 3. Worker secrets
-Cloudflare → Workers & Pages → `kidos` → Settings → Variables and Secrets → add (type **Secret**):
-
-| Name | Value |
-|---|---|
-| `DATABASE_URL` | Neon pooled connection string (Vercel → Storage → `kidos` → `.env.local`, the `DATABASE_URL`) |
-| `GOOGLE_CLIENT_ID` | the Client ID from step 2 |
-| `KID_EMAIL` | his Gmail |
-| `PARENT_EMAIL` | your Gmail |
-| `SESSION_SECRET` | any random 32+ chars (`openssl rand -base64 32`) |
-
-Then Deployments → redeploy so the secrets apply.
-
-### 4. Test
-1. Open the Worker URL, sign in with **your** Gmail, do one practice, open **📊 Laporan ibu bapa**.
-2. Sign in with his Gmail on his device; he should land on the kid home screen (no parent button).
-3. Your test attempt is stored under your email and is excluded from his report.
-
-## If his Gmail is a Family Link (under-13) account
-Google can block supervised accounts from signing in to third-party sites. If sign-in fails only for his account, tell Claude and a parent-set PIN login will be added.
-
-## Database
-Schema is in `schema.sql` (already applied to Neon project `kidos`).
+## Dev
+```
+npm i
+npx tsc --noEmit
+npm test
+```
