@@ -29,6 +29,12 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 ## Added 2026-11-29: line-by-line reading
 - Speech speed (remembered per device); "Pecah ayat demi ayat" on passages and lessons; per-sentence listen + translation (`/api/translate`, table `translations`, needs the tutor switched on). Tested with a mock AI; real translation quality and Android Mandarin voice not yet checked.
 
+## Added 2026-11-30: BM Tahun 3-5 grammar missions
+- `scripts/bm-curriculum.ts` (9 missions, 72 original questions, DSKP 5.1-5.3 grammar standards taken from public RPTs and a Tahun 3 sample test; no text copied) and `scripts/bm-validate.ts` (`check | blind | keys | sql`).
+- Validation: `cleanQuestion` + structural checks, MCQ keys built from the correct text, then a blind re-solve by a separate agent (67/72 identical; the 5 differences were extra acceptable word orders, now added; two songsang items reworded).
+- Applied to Neon for the owner's family only (`fam-bm-t*` topics, status approved, source claude): T3 x2, T4 x4, T5 x3. The BPK page returned 503 and AnyFlip/Pelangi blocked fetching, so Tahun 3 standards are partly from knowledge: owner or a teacher should skim the lessons.
+- Not done: reading-comprehension passages, Tahun 3 DSKP codes from the official PDF.
+
 ## Open
 1. Owner manual checklist below (not yet passed).
 2. Not built (Phase 2): Tahun 3 diagnostic/placement questions, `/parent/review` approve/edit, `claude_requests` UI, weekly insights.
