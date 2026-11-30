@@ -33,7 +33,13 @@ Do not start Phase 2 until the owner has clicked through the checklist below and
 - `scripts/bm-curriculum.ts` (9 missions, 72 original questions, DSKP 5.1-5.3 grammar standards taken from public RPTs and a Tahun 3 sample test; no text copied) and `scripts/bm-validate.ts` (`check | blind | keys | sql`).
 - Validation: `cleanQuestion` + structural checks, MCQ keys built from the correct text, then a blind re-solve by a separate agent (67/72 identical; the 5 differences were extra acceptable word orders, now added; two songsang items reworded).
 - Applied to Neon for the owner's family only (`fam-bm-t*` topics, status approved, source claude): T3 x2, T4 x4, T5 x3. The BPK page returned 503 and AnyFlip/Pelangi blocked fetching, so Tahun 3 standards are partly from knowledge: owner or a teacher should skim the lessons.
+- Correction: those topics were first stored with `source='dskp'` (treated as the locked ladder); now `source='mission'` like `create_mission`.
 - Not done: reading-comprehension passages, Tahun 3 DSKP codes from the official PDF.
+
+## Added 2026-11-30: library tags, no year mixing, attempt history
+- Library: each material and mission shows a `Subject · Tahun` tag; materials and the family's own missions can be retagged (`/api/parent/{materials|topics}/:id/tag`). A mission of another Tahun can be shown to a kid with a checkbox (`/api/parent/missions/:id/assign`, table `kid_missions`, applied to Neon).
+- Kids now get their own Tahun only (was Tahun and Tahun-1; SPEC §5 updated). Shared seed topics are Tahun 4, so a Tahun 3 kid would no longer see them: check before adding a younger kid.
+- Retake: unchanged (a mission can be replayed, unseen/wrong questions first). Every attempt is kept: kid home shows `Cubaan: 5/8 → 7/8 → 8/8 · terbaik`, the library lists attempts per kid under each mission, the kid report has "Missions: every attempt". Written answers are shown as "+N written" because they have no score.
 
 ## Open
 1. Owner manual checklist below (not yet passed).

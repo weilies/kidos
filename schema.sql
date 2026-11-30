@@ -103,3 +103,7 @@ CREATE TABLE IF NOT EXISTS translations (
   family_id uuid NOT NULL REFERENCES families(id), target text NOT NULL CHECK (target IN ('zh','ms')),
   hash text NOT NULL, source text NOT NULL, translated text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (family_id, target, hash));
+-- 2026-11-30: a mission from another Tahun reaches a kid only when a parent assigns it (kids otherwise see their own Tahun only)
+CREATE TABLE IF NOT EXISTS kid_missions (
+  kid_id uuid NOT NULL REFERENCES kids(id), topic_id int NOT NULL REFERENCES topics(id), family_id uuid NOT NULL REFERENCES families(id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (kid_id, topic_id));

@@ -225,3 +225,16 @@ export function streakOf(days: string[], today: string): number {
   while (set.has(iso(cur))) { n++; cur -= DAY; }
   return n;
 }
+
+export interface Try { at: number; score: number; total: number; written: number }
+/** One entry per attempt at each mission (topic), oldest first. Written answers are counted apart: they have no score. */
+export function groupTries(rows: { topic_id: number; at: number | string; total: number; score: number; written: number }[], keep = 10): Map<number, Try[]> {
+  const out = new Map<number, Try[]>();
+  for (const r of rows) {
+    const list = out.get(r.topic_id) ?? [];
+    list.push({ at: Number(r.at), score: Number(r.score), total: Number(r.total), written: Number(r.written) });
+    out.set(r.topic_id, list);
+  }
+  for (const [k, v] of out) out.set(k, v.sort((a, b) => a.at - b.at).slice(-keep));
+  return out;
+}

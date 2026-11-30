@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { cleanQuestion } from "../src/content";
 import { MISSIONS } from "../scripts/missions";
-import { buildAssessment, grade, isMastered, isoWeek, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, splitSentences, streakOf, type Q } from "../src/engine";
+import { groupTries, buildAssessment, grade, isMastered, isoWeek, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, splitSentences, streakOf, type Q } from "../src/engine";
 
 let seed = 42;
 const rng = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
@@ -151,3 +151,14 @@ t("splitSentences: one line per sentence, not at numbers, decimals or titles", (
   assert.deepEqual(splitSentences("tiada noktah"), ["tiada noktah"]);
   assert.deepEqual(splitSentences(""), []);
 });
+
+// Mission history: one entry per attempt, oldest first, grouped per topic, capped to the latest `keep`.
+{
+  const g = groupTries([
+    { topic_id: 1, at: 300, total: 8, score: 8, written: 0 }, { topic_id: 1, at: 100, total: 8, score: 4, written: 1 },
+    { topic_id: 2, at: 200, total: 5, score: 5, written: 0 }, { topic_id: 1, at: 200, total: 8, score: 6, written: 1 }]);
+  assert.deepEqual(g.get(1)!.map((t) => t.score), [4, 6, 8]);
+  assert.equal(g.get(2)!.length, 1);
+  assert.deepEqual(groupTries([1, 2, 3, 4].map((n) => ({ topic_id: 1, at: n, total: 8, score: n, written: 0 })), 2).get(1)!.map((t) => t.score), [3, 4]);
+  console.log("ok - groupTries keeps every attempt per mission");
+}

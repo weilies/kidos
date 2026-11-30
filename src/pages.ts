@@ -149,7 +149,10 @@ async function home(){
     try{localStorage.setItem('kidos-subject',x.id)}catch(e){}home()},x.id===SUBJ?'on':null)));app.append(row)}
   (h.feedback||[]).forEach(f=>{const v=el('div','review');v.append(el('b',null,'💬 Maklum balas: '),el('div',null,f.stem),el('div',null,'Kamu tulis: '+(f.text_answer||'')),el('div','ok',f.feedback));app.append(v)});
   if(h.missions.length){app.append(el('h3',null,'🎯 Misi'));
-    h.missions.forEach(m=>app.append(btn((m.done>=m.total?'✅ ':m.done?'▶ ':'🆕 ')+m.title+' ('+m.done+'/'+m.total+')',()=>start('practice',m.id))))}
+    h.missions.forEach(m=>{const t=m.tries||[];
+      app.append(btn((t.length?'🔁 Cuba lagi: ':m.done?'▶ ':'🆕 ')+m.title+' ('+m.done+'/'+m.total+')',()=>start('practice',m.id)));
+      if(t.length){const best=Math.max(...t.map(x=>x.score));
+        app.append(el('div','note','Cubaan: '+t.map(x=>x.score+'/'+x.total).join(' → ')+' · 🏆 terbaik '+best+'/'+t[0].total))}})}
   if(h.topics.length){app.append(el('h3',null,'🪜 Latihan'));
     const st={active:'▶',mastered:'✅',locked:'🔒'};
     h.topics.forEach(t=>app.append(el('div','lv',st[t.status]+' '+t.title+(t.status!=='locked'?' · Tangga '+t.rung+'/4 '+'⭐'.repeat(t.rung):''))));
@@ -377,8 +380,14 @@ export interface ReportData {
   topics: { title: string; status: string; rung: number }[];
   subjects: { id: string; name: string }[];
   written: { stem: string; text_answer: string; feedback: string | null }[];
+  missions?: { title: string; year: number; tries: { at: string | number; score: number; total: number; written: number }[] }[];
 }
 
+/** Every attempt at a mission, oldest first: "5/8 → 7/8 → 8/8", date on hover. Written answers have no score and are noted apart. */
+export function triesHtml(tries: { at: string | number; score: number; total: number; written: number }[]): string {
+  const when = (t: { at: string | number }) => new Date(t.at).toLocaleString("en-GB", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "medium", timeStyle: "short" });
+  return tries.map((t, i) => `<span title="${esc(when(t))}">#${i + 1}: <b>${t.score}/${t.total}</b>${t.written ? ` +${t.written} written` : ""}</span>`).join(" → ");
+}
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const col = (p: number) => (p >= 75 ? "#2e9d5b" : p >= 50 ? "#e0a100" : "#d64545");
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "medium", timeStyle: "short" });
@@ -416,6 +425,7 @@ ${A.length ? "" : "<p>No attempts yet.</p>"}
 <div class="c">Total practice<b>${mins} min</b><small>${d.attempts.length} sessions</small></div></div>${spark}
 <h3>Topics (ladder rung 1 guided … 4 book-level)</h3><table>${topics || "<tr><td>–</td></tr>"}</table>
 <h3>Skills (last 10 graded answers; trend vs previous 10)</h3><table><tr><th></th><th>Rung</th><th></th><th>Accuracy</th><th>Trend</th></tr>${sk || "<tr><td>–</td></tr>"}</table>
+<h3>Missions: every attempt</h3>${(d.missions ?? []).map((m) => `<p><b>${esc(m.title)}</b> <small>Tahun ${m.year}</small><br>${triesHtml(m.tries)}<br><small>Best ${Math.max(...m.tries.map((t) => t.score))}/${m.tries[0].total} · ${m.tries.length} attempt${m.tries.length === 1 ? "" : "s"}</small></p>`).join("") || "<p>–</p>"}
 <h3>Written answers</h3><ol>${d.written.map((w) => `<li>${esc(w.stem)}<br><b>${esc(w.text_answer)}</b><br><small>${w.feedback ? "Feedback: " + esc(w.feedback) : "Waiting for feedback: ask your Claude."}</small></li>`).join("") || "<li>–</li>"}</ol>
 <h3>Most-missed questions</h3><ol>${weak || "<li>–</li>"}</ol>
 <h3>Monthly assessments</h3><table>${asm || "<tr><td>None yet (one every 3 weeks at most).</td></tr>"}</table>

@@ -7,7 +7,7 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - `/` – kid: first name (remembered on the device) → PIN pad → home (topics, rungs, streak) → practice (immediate feedback, 🚩 report) / monthly assessment.
 - `/parent` – Google sign-in, then the family dashboard: kid cards, add kid, reset PIN/unlock,
   weekly spot-check of 5 live questions with keys, flagged/quarantined questions, invite co-parent.
-- `/parent/library` – materials (notes + photos) and missions, split by subject and Tahun.
+- `/parent/library` – materials (notes + photos) and missions, split by subject and Tahun; each is tagged and can be retagged; a mission of another Tahun can be assigned to a kid; every attempt per mission is listed.
 - `/mcp/<token>` – remote MCP server for the parent's own Claude (see below).
 - `/parent/kids/:id` – per-kid report (baseline vs latest, topic ladder, per-skill accuracy + trend, most-missed, assessments) and `/export.csv`.
 
@@ -21,7 +21,7 @@ Content and analysis are produced by Claude through the Neon MCP (see `docs/CLAU
 - **PIN**: 4-6 digits (6 recommended: sign-in is reachable from any device), PBKDF2-SHA256 (100k iterations, per-kid salt).
   5 wrong tries → locked 15 min; 20 in 24 h → locked until the oldest ages out. A parent can reset the PIN, which also unlocks.
   Names are matched ignoring case and extra spaces; if two kids share a name and PIN, sign-in is refused until one PIN changes.
-- **Practice** (`src/engine.ts`): approved questions for the kid's Tahun and Tahun-1 (shared bank + own family). Topics are ordered groups;
+- **Practice** (`src/engine.ts`): approved questions for the kid's own Tahun only, plus missions a parent assigned from another Tahun (shared bank + own family). Topics are ordered groups;
   ~70% from the active topic at its rung, ~30% review from mastered topics. Rungs 1-4: up at ≥80%, down at ≤40% of the last 10 answers on the rung (min 5).
   A topic is mastered at ≥80% of the last 10 on rung 3-4; the next one unlocks. From rung 2, ≥30% output-type questions when available.
 - **Question types**: `mcq`, `cloze_typed`, `order_words` (graded against `accepted`), `write_sentence` (stored, feedback by Claude → shown on kid home).

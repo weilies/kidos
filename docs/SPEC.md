@@ -73,8 +73,8 @@ create subject `bm` (language `ms`), then remove the hardcoded bank from code.
 ## 5. Adaptive engine (reuse `src/engine.ts`)
 Per kid + subject: `pickSession` (3 retries of earlier misses, rest sampled toward weakest skills at current level), `nextLevel`
 (≥80% up, ≤40% down), `streakOf`. Change inputs from in-code bank to rows from `questions` where
-`status='approved' AND subject_id=$1 AND year IN (kid.year, kid.year-1) AND (family_id IS NULL OR family_id=$fam)`.
-Kid in Tahun 5 may be served Tahun 4 content for weak skills. Skills come from the data (distinct `skill`), not a constant.
+`status='approved' AND subject_id=$1 AND (family_id IS NULL OR family_id=$fam) AND (year = kid.year OR topic_id IN kid_missions of the kid)`.
+Changed 2026-11-30 (owner): a kid sees their own Tahun only. A parent can assign a mission from another Tahun to a kid (`kid_missions`); nothing else mixes years. Skills come from the data (distinct `skill`), not a constant.
 
 ## 6. Screens / routes
 - `/` – kid device landing: not set up → "Ask a parent to sign in"; set up → profile picker → PIN → kid home (subjects, streak, levels) → practice / assessment.

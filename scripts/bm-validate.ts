@@ -72,7 +72,7 @@ if (cmd === "sql") {
   for (const m of BM_MISSIONS) {
     const code = `fam-bm-t${m.year}-${m.slug}`;
     sql += `WITH t AS (INSERT INTO topics (subject_id, year, code, title, skill, sort, source, family_id)
-  VALUES ('bm', ${m.year}, ${e(code)}, ${e(m.title)}, ${e(m.skill)}, 1000, 'dskp', '${fam}')
+  VALUES ('bm', ${m.year}, ${e(code)}, ${e(m.title)}, ${e(m.skill)}, 1000, 'mission', '${fam}')
   ON CONFLICT (subject_id, year, code) DO NOTHING RETURNING id),
 l AS (INSERT INTO lessons (topic_id, body_md, worked) SELECT id, ${e(m.lesson)}, ${j(m.worked)} FROM t RETURNING topic_id)
 INSERT INTO questions (subject_id, topic_id, skill, year, level, type, stem, passage, hint, options, answer, accepted, explanation, status, source, family_id, approved_at)

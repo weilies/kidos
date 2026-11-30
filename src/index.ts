@@ -2,6 +2,7 @@ import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import {
   buildAssessment, grade, isMastered, isoWeek, keyText, nextRung, pickMission, pickSession, planTopics, sampleFor, shouldQuarantine, splitSentences, streakOf,
   type LastSeen, type Progress, type Q, type QType,
+  groupTries, type Try,
 } from "./engine";
 import {
   clearCookie, hashPin, hashToken, isAllowedParent, lockRemaining, newToken, normName, PIN_RE, readTok, setCookie, sign, verifyGoogle, verifyPin,
@@ -199,6 +200,37 @@ async function parentRoutes(req: Request, env: Env, sql: Sql, pt: ParentTok, url
     await sql`DELETE FROM materials WHERE id = ${id} AND family_id = ${fam}`; // photos cascade
     return json({ ok: true });
   }
+  // Retag a material or one of the family's own missions to another subject / Tahun.
+  mm = /^\/api\/parent\/(materials|topics)\/(\d{1,9})\/tag$/.exec(p);
+  if (m === "POST" && mm) {
+    const b = await body<{ subject?: string; year?: number }>(req);
+    const year = Number(b?.year);
+    const subject = ((await sql`SELECT id FROM subjects WHERE id = ${String(b?.subject || "")}`) as Row[])[0]?.id as string | undefined;
+    if (!subject || !Number.isInteger(year) || year < 1 || year > 6) return json({ error: "Pick a subject and a Tahun 1-6." }, 400);
+    const id = Number(mm[2]);
+    if (mm[1] === "materials") {
+      const r = (await sql`UPDATE materials SET subject_id = ${subject}, year = ${year} WHERE id = ${id} AND family_id = ${fam} RETURNING id`) as Row[];
+      return r.length ? json({ ok: true }) : json({ error: "not_found" }, 404);
+    }
+    try {
+      const r = (await sql`UPDATE topics SET subject_id = ${subject}, year = ${year} WHERE id = ${id} AND family_id = ${fam} RETURNING id`) as Row[];
+      if (!r.length) return json({ error: "Only missions your family created can be retagged." }, 404);
+      await sql`UPDATE questions SET subject_id = ${subject}, year = ${year} WHERE topic_id = ${id} AND family_id = ${fam}`;
+      return json({ ok: true });
+    } catch { return json({ error: "A mission with that code already exists there." }, 409); }
+  }
+  // Show a mission from another Tahun to one kid (kids otherwise get their own Tahun only).
+  mm = /^\/api\/parent\/missions\/(\d{1,9})\/assign$/.exec(p);
+  if (m === "POST" && mm) {
+    const b = await body<{ kid?: string; on?: boolean }>(req);
+    const kid = await familyKid(sql, fam, String(b?.kid || ""));
+    const topic = ((await sql`SELECT id FROM topics WHERE id = ${Number(mm[1])} AND (family_id IS NULL OR family_id = ${fam})
+      AND source IN ('mission','material')`) as Row[])[0];
+    if (!kid || !topic) return json({ error: "not_found" }, 404);
+    if (b?.on) await sql`INSERT INTO kid_missions (kid_id, topic_id, family_id) VALUES (${kid.id}, ${topic.id}, ${fam}) ON CONFLICT DO NOTHING`;
+    else await sql`DELETE FROM kid_missions WHERE kid_id = ${kid.id} AND topic_id = ${topic.id} AND family_id = ${fam}`;
+    return json({ ok: true });
+  }
   mm = /^\/api\/parent\/questions\/(\d{1,9})\/retire$/.exec(p);
   if (m === "POST" && mm) {
     const r = (await sql`UPDATE questions SET status = 'retired' WHERE id = ${Number(mm[1])} AND family_id = ${fam} RETURNING id`) as Row[];
@@ -318,13 +350,13 @@ async function kidRow(sql: Sql, kt: KidTok): Promise<Row | null> {
 
 interface FullQ extends Q { stem: string; passage: string | null; hint: string | null; explanation: string | null }
 
-/** Questions a kid may be served: approved, subject, kid's Tahun or one below, shared bank or own family. */
+/** Questions a kid may be served: approved, subject, the kid's own Tahun (plus missions a parent assigned), shared bank or own family. */
 async function bankFor(sql: Sql, kid: Row, subject: string): Promise<FullQ[]> {
   const rows = (await sql`
     SELECT id, topic_id, skill, level, type, options, answer, accepted, stem, passage, hint, explanation
     FROM questions
-    WHERE status = 'approved' AND subject_id = ${subject} AND year IN (${kid.year}, ${kid.year - 1})
-      AND (family_id IS NULL OR family_id = ${kid.family_id})`) as Row[];
+    WHERE status = 'approved' AND subject_id = ${subject} AND (family_id IS NULL OR family_id = ${kid.family_id})
+      AND (year = ${kid.year} OR topic_id IN (SELECT topic_id FROM kid_missions WHERE kid_id = ${kid.id} AND family_id = ${kid.family_id}))`) as Row[];
   return rows.map((r) => ({ ...r, options: r.options ?? [], accepted: r.accepted ?? [] }) as FullQ);
 }
 
@@ -349,6 +381,18 @@ async function planFor(sql: Sql, kid: Row, bank: Q[]) {
       SELECT ${kid.id}::uuid, * FROM unnest(${changed.map((c) => c.topic_id)}::int[], ${changed.map((c) => c.status)}::text[], ${changed.map((c) => c.rung)}::int[])
       ON CONFLICT (kid_id, topic_id) DO UPDATE SET status = EXCLUDED.status, updated_at = now()`;
   return { plan, topics, missions: topics.filter(isMission) };
+}
+
+/** Every attempt a kid made at each mission (an attempt is the set of answers saved together). */
+async function missionTries(sql: Sql, kid: Row, topicIds: number[], keep = 10) {
+  if (!topicIds.length) return new Map<number, Try[]>();
+  const rows = (await sql`
+    SELECT a.topic_id, extract(epoch FROM t.taken_at) * 1000 AS at, count(*) FILTER (WHERE a.correct IS NOT NULL)::int AS total,
+      count(*) FILTER (WHERE a.correct)::int AS score, count(*) FILTER (WHERE a.correct IS NULL)::int AS written
+    FROM answers a JOIN attempts t ON t.id = a.attempt_id
+    WHERE t.kid_id = ${kid.id} AND t.family_id = ${kid.family_id} AND a.topic_id = ANY(${topicIds}::int[])
+    GROUP BY a.topic_id, a.attempt_id, t.taken_at ORDER BY t.taken_at`) as Row[];
+  return groupTries(rows as any, keep);
 }
 
 async function lastSeen(sql: Sql, kid: Row, subject: string) {
@@ -385,8 +429,8 @@ function publicQ(q: FullQ, rng = Math.random) {
 /** Subjects that have something to practise for this kid. */
 async function kidSubjects(sql: Sql, kid: Row): Promise<Row[]> {
   return (await sql`SELECT id, name, language FROM subjects WHERE id IN (
-      SELECT subject_id FROM questions WHERE status = 'approved' AND year IN (${kid.year}, ${kid.year - 1})
-        AND (family_id IS NULL OR family_id = ${kid.family_id}))
+      SELECT subject_id FROM questions WHERE status = 'approved' AND (family_id IS NULL OR family_id = ${kid.family_id})
+        AND (year = ${kid.year} OR topic_id IN (SELECT topic_id FROM kid_missions WHERE kid_id = ${kid.id} AND family_id = ${kid.family_id})))
     ORDER BY (id <> 'bm'), id`) as Row[];
 }
 
@@ -405,6 +449,7 @@ async function kidHome(sql: Sql, kid: Row, wanted: string): Promise<Response> {
         ORDER BY a.id DESC LIMIT 3`,
   ]);
   const tmap = new Map((topics as Row[]).map((t) => [t.id, t]));
+  const tries = await missionTries(sql, kid, (missions as Row[]).map((m) => m.id as number));
   return json({
     kid: { name: kid.name, avatar: kid.avatar, year: kid.year },
     subjects,
@@ -413,7 +458,7 @@ async function kidHome(sql: Sql, kid: Row, wanted: string): Promise<Response> {
     topics: plan.map((p) => ({ title: tmap.get(p.topic_id)?.title, status: p.status, rung: p.rung })),
     missions: [...missions].sort((a, b) => b.id - a.id).map((t) => {
       const qs = bank.filter((q) => q.topic_id === t.id);
-      return { id: t.id, title: t.title, total: qs.length, done: qs.filter((q) => last.has(q.id)).length };
+      return { id: t.id, title: t.title, total: qs.length, done: qs.filter((q) => last.has(q.id)).length, tries: tries.get(t.id) ?? [] };
     }),
     canAssess: !!bank.length && (!asm || Date.now() - asm > ASSESS_GAP_DAYS * DAY),
     nextAssessDays: asm ? Math.max(0, Math.ceil((asm + ASSESS_GAP_DAYS * DAY - Date.now()) / DAY)) : 0,
@@ -757,6 +802,9 @@ async function parentDashboard(sql: Sql, env: Env, pt: ParentTok): Promise<Respo
 }
 
 async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response> {
+  const missionRows = (await sql`SELECT id, title, year FROM topics WHERE subject_id = ${subject} AND source IN ('mission','material')
+      AND (family_id = ${kid.family_id} OR (family_id IS NULL AND year = ${kid.year})) ORDER BY id DESC`) as Row[];
+  const tries = await missionTries(sql, kid, missionRows.map((r) => r.id as number), 50);
   const [attempts, skills, levels, weak, days, topics, subjects, written] = await Promise.all([
     sql`SELECT taken_at, kind, score, total, duration_sec FROM attempts
         WHERE kid_id = ${kid.id} AND family_id = ${kid.family_id} AND subject_id = ${subject} ORDER BY taken_at ASC LIMIT 500`,
@@ -792,6 +840,7 @@ async function kidReport(sql: Sql, kid: Row, subject: string): Promise<Response>
     topics: topics as any,
     subjects: subjects as any,
     written: written as any,
+    missions: missionRows.filter((r) => tries.has(r.id)).map((r) => ({ title: r.title, year: r.year, tries: (tries.get(r.id) ?? []).map((t) => ({ ...t, at: new Date(t.at).toISOString() })) })),
   }));
 }
 
@@ -829,19 +878,31 @@ async function library(sql: Sql, pt: ParentTok, url: URL): Promise<Response> {
   const subject = subjects.some((x) => x.id === url.searchParams.get("subject")) ? url.searchParams.get("subject")! : "bm";
   const asked = Number(url.searchParams.get("year"));
   const year = Number.isInteger(asked) && asked >= 1 && asked <= 6 ? asked : Number(kids[0]?.year || 4);
-  const [materials, topics, questions] = (await Promise.all([
+  const [materials, topics, questions, kidRows, assigned, tryRows] = (await Promise.all([
     sql`SELECT m.id, m.title, m.status, m.summary, m.body, m.created_at, count(f.id)::int AS photos
         FROM materials m LEFT JOIN material_files f ON f.material_id = m.id
         WHERE m.family_id = ${fam} AND m.subject_id = ${subject} AND m.year = ${year} GROUP BY m.id ORDER BY m.id DESC LIMIT 50`,
-    sql`SELECT id, title, source FROM topics WHERE subject_id = ${subject} AND year = ${year} AND (family_id IS NULL OR family_id = ${fam}) ORDER BY sort, id`,
+    sql`SELECT id, title, source, family_id FROM topics WHERE subject_id = ${subject} AND year = ${year} AND (family_id IS NULL OR family_id = ${fam}) ORDER BY sort, id`,
     sql`SELECT id, topic_id, type, level, status, stem, options, answer, accepted, (family_id = ${fam}) AS yours FROM questions
         WHERE subject_id = ${subject} AND year = ${year} AND status IN ('approved','flagged') AND (family_id IS NULL OR family_id = ${fam}) ORDER BY id`,
+    sql`SELECT id, name, year FROM kids WHERE family_id = ${fam} AND NOT archived ORDER BY created_at`,
+    sql`SELECT kid_id, topic_id FROM kid_missions WHERE family_id = ${fam}`,
+    sql`SELECT t.kid_id, a.topic_id, extract(epoch FROM t.taken_at) * 1000 AS at, count(*) FILTER (WHERE a.correct IS NOT NULL)::int AS total,
+          count(*) FILTER (WHERE a.correct)::int AS score, count(*) FILTER (WHERE a.correct IS NULL)::int AS written
+        FROM answers a JOIN attempts t ON t.id = a.attempt_id JOIN topics p ON p.id = a.topic_id
+        WHERE t.family_id = ${fam} AND p.subject_id = ${subject} AND p.year = ${year}
+        GROUP BY t.kid_id, a.topic_id, a.attempt_id, t.taken_at ORDER BY t.taken_at`,
   ])) as Row[][];
+  const triesBy = new Map<string, Map<number, Try[]>>();
+  for (const k of kidRows) triesBy.set(k.id, groupTries(tryRows.filter((r) => r.kid_id === k.id) as any, 20));
   return html(libraryHtml({
     subjects: subjects as any, subject, year,
+    kids: kidRows.map((k) => ({ id: k.id, name: k.name, year: k.year })),
     materials: materials as any,
     topics: topics.map((t) => ({
-      id: t.id, title: t.title, mission: isMission(t),
+      id: t.id, title: t.title, mission: isMission(t), yours: t.family_id === fam,
+      assigned: assigned.filter((a) => a.topic_id === t.id).map((a) => a.kid_id as string),
+      tries: kidRows.map((k) => ({ kid: k.name as string, tries: triesBy.get(k.id)?.get(t.id) ?? [] })).filter((x) => x.tries.length),
       questions: questions.filter((q) => q.topic_id === t.id).map((q) => ({
         id: q.id, type: q.type, level: q.level, status: q.status, stem: q.stem, yours: !!q.yours,
         key: keyText({ ...q, options: q.options ?? [], accepted: q.accepted ?? [] } as unknown as Q),
